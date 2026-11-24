@@ -1049,7 +1049,8 @@ async function tratarApi(req, res, url) {
       if (origem && origem !== 'null') {
         let host = '';
         try { host = new URL(origem).host; } catch { /* origem inválida */ }
-        if (host !== req.headers.host) falha(403, 'Pedido de outra origem recusado.');
+        // atrás da Vercel/proxy o domínio público vem em x-forwarded-host
+        if (host !== req.headers.host && host !== String(req.headers['x-forwarded-host'] || '').split(',')[0].trim()) falha(403, 'Pedido de outra origem recusado.');
       } else if (origem === 'null') falha(403, 'Pedido de outra origem recusado.');
       if (req.method !== 'DELETE' && !/^application\/json\b/i.test(req.headers['content-type'] || '')) falha(415, 'Envie os dados em JSON.');
     }
@@ -1116,6 +1117,12 @@ async function atender(req, res) {
     } catch {
       res.writeHead(400, { ...SEGURANCA, 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('Endereço inválido');
+    }
+    // Vercel: /api/<rota> chega como /api/index?__rota=<rota> (ver vercel.json); remonta o caminho original
+    const rotaVercel = url.searchParams.get('__rota');
+    if (rotaVercel != null && url.pathname.startsWith('/api')) {
+      url.searchParams.delete('__rota');
+      url.pathname = '/api/' + rotaVercel.replace(/^\/+/, '');
     }
     if (url.pathname.startsWith('/api/')) return tratarApi(req, res, url);
     if (req.method !== 'GET' && req.method !== 'HEAD') {
