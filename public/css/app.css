@@ -954,3 +954,70 @@ body.menu-aberto .topo { z-index: 70; }
 .painel-tipos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 18px; }
 .painel-tipos .btn { min-height: 40px; padding: 8px 14px; }
 @media (max-width: 600px) { .painel-area { padding: 18px 14px 4px; } }
+
+/* ===== Menu lateral (computador) — no celular continua a gaveta ===== */
+.lateral .lateral-marca { display: none; }
+@media (max-width: 900px) { .lateral .menu-area { align-self: stretch; text-align: left; } }
+@media (min-width: 901px) {
+  :root { --largura-menu: 264px; }
+  .shell { padding-left: var(--largura-menu); }
+  .topo-marca { visibility: hidden; } /* a marca fica no menu lateral */
+  .topo-linha { max-width: none; padding: 10px 28px; }
+  .lateral {
+    position: fixed; top: 0; left: 0; bottom: 0; z-index: 45; width: var(--largura-menu); max-width: none; margin: 0;
+    flex-direction: column; gap: 2px; padding: 16px 14px 28px; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin;
+    background: var(--folha); border-right: 1px solid var(--linha);
+  }
+  .lateral .lateral-marca { display: flex; align-items: center; gap: 10px; white-space: normal; min-width: 0; width: 100%; border: 0; border-bottom: 1px solid var(--linha); font: inherit; text-align: left; cursor: pointer; background: none; border-radius: 0; padding: 4px 8px 16px; margin-bottom: 4px; border-bottom: 1px solid var(--linha); text-decoration: none; color: var(--tinta); }
+  .lateral-marca img { height: 40px; width: auto; flex: none; }
+  .lateral .lateral-marca > span { flex: 1 1 auto; min-width: 0; }
+  .lateral-marca strong { display: block; font-size: 1.02rem; font-weight: 800; line-height: 1.15; }
+  .lateral-marca small { display: block; white-space: normal; font-size: .74rem; color: var(--tinta-suave); line-height: 1.25; margin-top: 2px; }
+  .lateral a:not(.lateral-marca) { border-bottom: 0; border-radius: 12px; padding: 11px 12px; white-space: normal; font-size: .98rem; }
+  .lateral a:not(.lateral-marca):hover { background: var(--papel); }
+  .lateral a.ativo { background: var(--verde-suave); }
+  .lateral a .contador { margin-left: auto; }
+  .lateral .menu-area {
+    width: auto; height: auto; align-self: stretch; margin: 16px 12px 6px; background: none;
+    font-size: .74rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--tinta-suave);
+  }
+  .principal { margin: 0 auto; }
+}
+@media (min-width: 1280px) {
+  body.com-assistente .principal { margin-right: 380px; margin-left: max(0px, calc((100vw - var(--largura-menu) - 1240px - 380px) / 2)); padding-right: 24px; }
+}
+.alto-contraste .lateral { border-right-color: #000; }
+
+/* ===== Recolher / expandir o menu lateral ===== */
+.recolher-menu { display: none; }
+@media (min-width: 901px) {
+  .lateral .recolher-menu {
+    display: flex; align-items: center; gap: 8px; margin-top: auto; padding: 11px 12px; border: 0; border-top: 1px solid var(--linha);
+    border-radius: 0; background: none; color: var(--tinta-suave); font: inherit; font-size: .9rem; font-weight: 600; cursor: pointer; text-align: left;
+  }
+  .lateral .recolher-menu:hover { color: var(--tinta); background: var(--papel); }
+  .lateral { transition: width .18s ease; }
+  .shell { transition: padding-left .18s ease; }
+
+  body.menu-recolhido { --largura-menu: 76px; }
+  body.menu-recolhido .lateral { padding-left: 10px; padding-right: 10px; }
+  body.menu-recolhido .lateral .rotulo-menu,
+  body.menu-recolhido .lateral-marca > span {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  body.menu-recolhido .lateral .lateral-marca { justify-content: center; padding: 4px 0 14px; }
+  body.menu-recolhido .lateral-marca img { height: 30px; }
+  body.menu-recolhido .lateral a:not(.lateral-marca),
+  body.menu-recolhido .lateral .recolher-menu { justify-content: center; padding: 12px 0; position: relative; }
+  body.menu-recolhido .lateral .menu-area { height: 1px; margin: 10px 8px; background: var(--linha); font-size: 0; }
+  body.menu-recolhido .lateral a .contador { position: absolute; top: 4px; right: 6px; margin: 0; min-width: 18px; height: 18px; font-size: .7rem; padding: 0 4px; }
+}
+@media (prefers-reduced-motion: reduce) { .lateral, .shell { transition: none; } }
+@media (min-width: 901px) {
+  .lateral { padding-bottom: 0; }
+  .lateral .recolher-menu { position: sticky; bottom: 0; z-index: 1; background: var(--folha); padding-top: 14px; padding-bottom: 14px; }
+}
+@media (min-width: 901px) {
+  .lateral .lateral-marca:hover { background: var(--papel); }
+  .lateral .lateral-marca:focus-visible { outline: 3px solid var(--verde); outline-offset: -3px; }
+}

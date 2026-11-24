@@ -150,7 +150,8 @@ function montarLayout() {
       </div>
       <nav class="lateral" id="menu-lateral" aria-label="Menu principal">
         <button class="fechar-menu" id="fechar-menu" aria-label="Fechar menu">${icone('fechar')}</button>
-        ${comAreas(itensMenu()).map((i) => i.area ? `<span class="menu-area">${i.area}</span>` : `<a href="${i.href}" ${i.id ? `data-id="${i.id}"` : ''} ${i.soComItens ? 'class="oculto" data-so-com-itens' : ''}>${icone(i.icone)}<span>${i.rotulo}</span><span class="contador oculto"></span></a>`).join('')}
+        <button type="button" class="lateral-marca" id="marca-menu" aria-controls="menu-lateral">${LOGO_PEI}<span><strong>Banco de Questões</strong><small>${esc(estado.escola.nome || '')}</small></span></button>
+        ${comAreas(itensMenu()).map((i) => i.area ? `<span class="menu-area">${i.area}</span>` : `<a href="${i.href}" ${i.id ? `data-id="${i.id}"` : ''} ${i.soComItens ? 'class="oculto" data-so-com-itens' : ''}>${icone(i.icone)}<span class="rotulo-menu">${i.rotulo}</span><span class="contador oculto"></span></a>`).join('')}
       </nav>
     </header>
     <div class="fundo-menu" id="fundo-menu"></div>
@@ -161,11 +162,39 @@ function montarLayout() {
   // fecha o menu da conta ao clicar em outro lugar
   document.addEventListener('click', (e) => { const m = $('.topo-usuario'); if (m && m.open && !m.contains(e.target)) m.open = false; });
   $('#sair').onclick = sair;
+  // ☰ do topo: só no celular (abre a gaveta)
   $('#abrir-menu').onclick = abrirMenu;
   $('#fechar-menu').onclick = fecharMenu;
   $('#fundo-menu').onclick = fecharMenu;
   $('#topo-assistente').onclick = () => assistente.abrir();
+  aplicarMenuRecolhido(lerMenuRecolhido());
+  // símbolo da escola no menu lateral: recolhe/expande (computador)
+  $('#marca-menu').onclick = alternarMenuRecolhido;
   assistente.montar();
+}
+
+function alternarMenuRecolhido() {
+  const recolher = !document.body.classList.contains('menu-recolhido');
+  aplicarMenuRecolhido(recolher);
+  try { localStorage.setItem('menu-recolhido', recolher ? '1' : '0'); } catch { /* sem armazenamento: vale só agora */ }
+}
+
+// ---------- recolher / expandir o menu lateral (computador) ----------
+function lerMenuRecolhido() {
+  try { return localStorage.getItem('menu-recolhido') === '1'; } catch { return false; }
+}
+function aplicarMenuRecolhido(recolhido) {
+  document.body.classList.toggle('menu-recolhido', recolhido);
+  const marca = $('#marca-menu');
+  if (marca) {
+    marca.setAttribute('aria-expanded', String(!recolhido));
+    marca.setAttribute('aria-label', recolhido ? 'Expandir o menu' : 'Recolher o menu');
+    marca.title = recolhido ? 'Clique para expandir o menu' : 'Clique para recolher o menu';
+  }
+  // recolhido: o nome de cada tela aparece ao passar o mouse
+  document.querySelectorAll('.lateral a:not(.lateral-marca)').forEach((a) => {
+    a.title = recolhido ? (a.querySelector('.rotulo-menu')?.textContent || '') : '';
+  });
 }
 
 // ---------- menu lateral no celular ----------
@@ -187,7 +216,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharMenu
 
 function marcarMenu(caminho, query) {
   const atual = '#' + caminho + (query.escopo ? '?escopo=' + query.escopo : '');
-  document.querySelectorAll('.lateral a[href]').forEach((a) => a.classList.toggle('ativo', a.getAttribute('href') === atual));
+  document.querySelectorAll('.lateral a[href]:not(.lateral-marca)').forEach((a) => a.classList.toggle('ativo', a.getAttribute('href') === atual));
 }
 
 function definirContador(id, n) {

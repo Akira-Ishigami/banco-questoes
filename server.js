@@ -7,12 +7,21 @@ const path = require('path');
 const crypto = require('crypto');
 const os = require('os');
 
+// configurações locais em .env (porta, Supabase); na Vercel elas vêm do painel do projeto
+try { process.loadEnvFile(path.join(__dirname, '.env')); } catch { /* sem .env: usa o arquivo data/db.json */ }
+const { criarArmazenamento } = require('./armazenamento.js');
+
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MAX_BODY = 25 * 1024 * 1024; // questões podem ter imagens em base64
 const SESSION_HOURS = 12;
+const armazem = criarArmazenamento({
+  arquivo: path.join(__dirname, 'data', 'db.json'),
+  supabaseUrl: process.env.SUPABASE_URL,
+  chaveSecreta: process.env.SUPABASE_SECRET_KEY,
+});
 
 // ---------------------------------------------------------------------------
 // Permissões e perfis
@@ -84,16 +93,21 @@ function confereSenha(senha, user) {
   return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(user.hash, 'hex'));
 }
 
-function carregarDb() {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-  if (fs.existsSync(DB_FILE)) {
-    db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+async function carregarDb() {
+  let dados = await armazem.carregar();
+  // primeira vez no Supabase: leva junto o que já existe em data/db.json neste computador
+  if (!dados && armazem.tipo === 'supabase' && fs.existsSync(DB_FILE)) {
+    dados = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+    console.log('  Primeira vez no Supabase: enviando os dados de data/db.json…');
+  }
+  if (dados) {
+    db = dados;
     migrar();
   } else {
     db = require('./seed.js')({ uid, agora, hashSenha, PERMISSOES_PADRAO, CABECALHO_PADRAO });
-    salvarDb();
-    console.log('  Banco criado em data/db.json com dados de exemplo.');
+    console.log('  Banco novo criado com dados de exemplo.');
   }
+  await armazem.salvar(db); // só envia o que mudou (nada, se já estava tudo igual)
 }
 
 function migrar() {
@@ -122,11 +136,10 @@ function migrar() {
   });
 }
 
+// as rotas só marcam que algo mudou; a gravação acontece antes de responder (ver tratarApi)
+let alterado = false;
 function salvarDb() {
-  // grava em arquivo temporário e renomeia: evita corromper o banco se o PC desligar no meio
-  const tmp = DB_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(db));
-  fs.renameSync(tmp, DB_FILE);
+  alterado = true;
 }
 
 function permissoesDo(user) {
@@ -144,7 +157,6 @@ function usuarioPublico(u) {
 // ---------------------------------------------------------------------------
 // Sessões (em memória — reiniciar o servidor desloga todos)
 // ---------------------------------------------------------------------------
-const sessoes = new Map();
 
 function lerCookies(req) {
   const out = {};
@@ -154,16 +166,28 @@ function lerCookies(req) {
   });
   return out;
 }
+// Sessão = cookie assinado com { usuário, validade, marca da senha }. Trocar a senha invalida as sessões antigas.
+const SEGREDO_SESSAO = process.env.SESSION_SECRET
+  || (process.env.SUPABASE_SECRET_KEY && crypto.createHash('sha256').update('bq-sessao:' + process.env.SUPABASE_SECRET_KEY).digest('hex'))
+  || crypto.randomBytes(32).toString('hex');
+const marcaSenha = (u) => crypto.createHash('sha256').update(String(u.salt || '') + String(u.hash || '')).digest('base64url').slice(0, 16);
+const assinar = (dados) => crypto.createHmac('sha256', SEGREDO_SESSAO).update(dados).digest('base64url');
+function cookieSessao(req, u) {
+  const dados = Buffer.from(JSON.stringify({ u: u.id, e: Date.now() + SESSION_HOURS * 3600e3, s: marcaSenha(u) })).toString('base64url');
+  const seguro = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
+  return `sid=${dados}.${assinar(dados)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${SESSION_HOURS * 3600}${seguro}`;
+}
 function usuarioDaRequisicao(req) {
-  const sid = lerCookies(req).sid;
-  const s = sid && sessoes.get(sid);
-  if (!s) return null;
-  if (s.expira < Date.now()) {
-    sessoes.delete(sid);
-    return null;
-  }
-  const u = db.usuarios.find((x) => x.id === s.userId);
-  if (!u || u.ativo === false) return null;
+  const token = lerCookies(req).sid || '';
+  const [dados, assinatura] = token.split('.');
+  if (!dados || !assinatura) return null;
+  const esperada = assinar(dados);
+  if (assinatura.length !== esperada.length || !crypto.timingSafeEqual(Buffer.from(assinatura), Buffer.from(esperada))) return null;
+  let s;
+  try { s = JSON.parse(Buffer.from(dados, 'base64url').toString('utf8')); } catch { return null; }
+  if (!s || !(s.e > Date.now())) return null;
+  const u = db.usuarios.find((x) => x.id === s.u);
+  if (!u || u.ativo === false || s.s !== marcaSenha(u)) return null;
   return u;
 }
 
@@ -410,17 +434,10 @@ rota('POST', '/api/login', 'publico', (ctx) => {
     falha(401, 'Usuário ou senha incorretos.');
   }
   tentativas.delete(ip);
-  const sid = crypto.randomBytes(24).toString('hex');
-  sessoes.set(sid, { userId: u.id, expira: Date.now() + SESSION_HOURS * 3600e3 });
-  ctx.setCookie(`sid=${sid}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${SESSION_HOURS * 3600}`);
+  ctx.setCookie(cookieSessao(ctx.req, u));
   return { ok: true };
 });
-function encerrarSessoes(userId, manter = null) {
-  for (const [sid, sessao] of sessoes) if (sessao.userId === userId && sid !== manter) sessoes.delete(sid);
-}
 rota('POST', '/api/logout', 'publico', (ctx) => {
-  const sid = lerCookies(ctx.req).sid;
-  if (sid) sessoes.delete(sid);
   ctx.setCookie('sid=; HttpOnly; Path=/; Max-Age=0');
   return { ok: true };
 });
@@ -436,7 +453,7 @@ rota('POST', '/api/minha-senha', 'logado', (ctx) => {
   if (!confereSenha(ctx.body.atual || '', u)) falha(400, 'Senha atual incorreta.');
   if (String(ctx.body.nova || '').length < 6) falha(400, 'A nova senha precisa ter pelo menos 6 caracteres.');
   Object.assign(u, hashSenha(ctx.body.nova));
-  encerrarSessoes(u.id, lerCookies(ctx.req).sid);
+  ctx.setCookie(cookieSessao(ctx.req, u));
   salvarDb();
   return { ok: true };
 });
@@ -811,8 +828,8 @@ rota('PUT', '/api/usuarios/:id', 'usuarios.gerenciar', (ctx) => {
   if (u.id === ctx.user.id && (dados.perfil !== u.perfil || !dados.ativo)) falha(400, 'Você não pode mudar o próprio perfil nem se desativar.');
   Object.assign(u, dados);
   if (ctx.body.senha) Object.assign(u, hashSenha(ctx.body.senha));
-  // senha nova ou usuário desativado: as sessões abertas dele caem
-  if (ctx.body.senha || !u.ativo) encerrarSessoes(u.id, u.id === ctx.user.id ? lerCookies(ctx.req).sid : null);
+  // senha nova: as sessões abertas dele caem (quem mudou a própria senha recebe sessão nova)
+  if (ctx.body.senha && u.id === ctx.user.id) ctx.setCookie(cookieSessao(ctx.req, u));
   salvarDb();
   return usuarioPublico(u);
 });
@@ -917,7 +934,7 @@ function validarBackup(b) {
   });
 }
 
-rota('POST', '/api/restaurar', 'dados.backup', (ctx) => {
+rota('POST', '/api/restaurar', 'dados.backup', async (ctx) => {
   const b = ctx.body;
   if (!b || !Array.isArray(b.usuarios) || !Array.isArray(b.questoes) || !Array.isArray(b.provas) || !b.config) falha(400, 'Arquivo de backup inválido.');
   validarBackup(b);
@@ -936,9 +953,8 @@ rota('POST', '/api/restaurar', 'dados.backup', (ctx) => {
     if (e instanceof HttpError) throw e;
     falha(400, 'Arquivo de backup inválido: ' + e.message);
   }
-  fs.copyFileSync(DB_FILE, path.join(DATA_DIR, `db-antes-restauracao-${Date.now()}.json`));
+  await armazem.guardarCopia(anterior, `db-antes-restauracao-${Date.now()}`);
   salvarDb();
-  sessoes.clear();
   return { ok: true };
 });
 
@@ -1013,6 +1029,11 @@ async function tratarApi(req, res, url) {
   };
   const m = url.pathname.match(r.re);
   try {
+    const novo = await armazem.sincronizar();
+    if (novo) {
+      db = novo;
+      migrar();
+    }
     r.chaves.forEach((k, i) => {
       ctx.params[k] = decodificar(m[i + 1]);
       if (ctx.params[k] == null) falha(400, 'Endereço inválido.');
@@ -1034,6 +1055,15 @@ async function tratarApi(req, res, url) {
     }
     ctx.body = ['POST', 'PUT'].includes(req.method) ? await lerCorpo(req) : {};
     const resultado = await r.fn(ctx);
+    if (alterado) {
+      alterado = false;
+      try {
+        await armazem.salvar(db);
+      } catch (e) {
+        console.error('  Erro ao gravar:', e.message);
+        falha(503, 'Não foi possível salvar agora (falha no banco de dados). Tente de novo em instantes.');
+      }
+    }
     enviarJson(res, 200, resultado, headers);
   } catch (e) {
     if (!(e instanceof HttpError)) console.error(e);
@@ -1066,10 +1096,20 @@ function servirArquivo(req, res, url) {
   });
 }
 
-carregarDb();
+const pronto = carregarDb();
+pronto.catch((e) => {
+  console.error('\n  Não foi possível carregar os dados: ' + e.message + '\n');
+  if (require.main === module) process.exitCode = 1; // sem servidor no ar, o programa termina sozinho
+});
 
-http
-  .createServer((req, res) => {
+async function atender(req, res) {
+  try {
+    await pronto;
+  } catch {
+    res.writeHead(503, { ...SEGURANCA, 'Content-Type': 'text/plain; charset=utf-8' });
+    return res.end('O sistema não conseguiu abrir o banco de dados.');
+  }
+  {
     let url;
     try {
       url = new URL(req.url, 'http://localhost');
@@ -1083,11 +1123,14 @@ http
       return res.end();
     }
     servirArquivo(req, res, url);
-  })
-  .listen(PORT, () => {
+  }
+}
+module.exports = atender; // usado pela Vercel (api/index.js)
+
+if (require.main === module) pronto.then(() => http.createServer(atender).listen(PORT, () => {
     const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
-    console.log('\n  Banco de Questões rodando!');
+    console.log('\n  Banco de Questões rodando! Dados em: ' + armazem.descricao);
     console.log(`  Neste computador:   http://localhost:${PORT}`);
     ips.forEach((ip) => console.log(`  Na rede da escola:  http://${ip}:${PORT}`));
     console.log('\n  Para parar: Ctrl+C\n');
-  });
+  }), () => { /* o erro já foi mostrado acima */ });

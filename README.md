@@ -176,6 +176,16 @@ python tools/importar_smartprof.py D:\MOD2\DB questoes_smartprof.json
 
 ---
 
+## Banco de dados na nuvem (Supabase) e Vercel
+
+Sem configuração, os dados ficam em `data/db.json`. Para guardar no Supabase:
+
+1. No Supabase, abra **SQL Editor → New query**, cole o conteúdo de [`supabase/banco-questoes.sql`](supabase/banco-questoes.sql) e clique em **Run**. Isso cria só a tabela `bq_dados` (protegida: a chave pública não acessa); as outras tabelas do projeto não são alteradas.
+2. Copie `.env.example` para `.env` e preencha `SUPABASE_URL`, `SUPABASE_SECRET_KEY` e `SESSION_SECRET`. O `.env` nunca vai para o GitHub.
+3. Inicie o servidor. Na primeira vez, se a tabela estiver vazia, os dados de `data/db.json` são enviados automaticamente.
+
+**Vercel:** o projeto já tem `vercel.json` e `api/index.js`. Em *Settings → Environment Variables*, cole o conteúdo do `.env` (sem `PORT`). Na Vercel os dados precisam estar no Supabase.
+
 ## Backup
 
 Todo o conteúdo do sistema (usuários, questões, provas e configurações) está em `data/db.json`.
