@@ -1,0 +1,226 @@
+/* Telas: acompanhar (repaginação) — lista e detalhe da prova, revisar, imprimir e fila de impressão.
+   Só variáveis do tema (nada de cores fixas). Prefixo .acp- para não esbarrar em outras telas. */
+
+/* ---------- situação da prova (pílula) ---------- */
+.acp-sit {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px;
+  font-size: .9rem; font-weight: 700; white-space: nowrap;
+  background: var(--papel); color: var(--tinta-2);
+}
+.acp-sit::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+.acp-sit.sit-em_revisao { background: var(--amarelo-suave); color: var(--alerta); }
+.acp-sit.sit-devolvida { background: color-mix(in srgb, var(--perigo) 12%, var(--folha)); color: var(--perigo); }
+.acp-sit.sit-aprovada { background: var(--verde-suave); color: var(--verde-escuro); }
+.acp-sit.sit-impressa { background: color-mix(in srgb, var(--azul) 12%, var(--folha)); color: var(--azul); }
+
+/* ---------- lista de provas ---------- */
+.acp-filtros { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+.acp-filtros button {
+  font: inherit; font-weight: 600; font-size: .95rem; min-height: 44px; padding: 8px 16px; cursor: pointer;
+  border: 1.5px solid var(--linha-forte); border-radius: 999px; background: var(--folha); color: var(--tinta-2);
+}
+.acp-filtros button:hover { border-color: var(--tinta-2); }
+.acp-filtros button[aria-pressed="true"] { background: var(--tinta); border-color: var(--tinta); color: var(--folha); }
+.acp-filtros button:focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+
+.acp-lista.lista-provas { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.acp-item a {
+  display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 6px 16px;
+  padding: 18px 20px; min-height: 72px; text-decoration: none; color: var(--tinta);
+  background: var(--folha); border-radius: var(--raio); box-shadow: var(--sombra);
+  border-left: 6px solid var(--linha-forte);
+}
+.acp-item a:hover { box-shadow: 0 0 0 2px var(--linha-forte), var(--sombra); }
+.acp-item a:focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+.acp-item.sit-borda-em_revisao a { border-left-color: var(--amarelo); }
+.acp-item.sit-borda-devolvida a { border-left-color: var(--perigo); }
+.acp-item.sit-borda-aprovada a { border-left-color: var(--verde); }
+.acp-item.sit-borda-impressa a { border-left-color: var(--azul); }
+.acp-item-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.acp-item-titulo { font-size: 1.1rem; font-weight: 700; line-height: 1.3; }
+.acp-item-quem { color: var(--tinta-2); }
+.acp-item-quando { color: var(--tinta-suave); font-size: .92rem; }
+.acp-seta { color: var(--tinta-suave); }
+
+@media (max-width: 600px) {
+  .acp-item a { grid-template-columns: 1fr auto; padding: 14px 14px 14px 16px; }
+  .acp-item .acp-sit { grid-column: 1; grid-row: 2; justify-self: start; white-space: normal; }
+  .acp-item .acp-seta { grid-column: 2; grid-row: 1 / span 2; }
+  .acp-filtros button { flex: 1 1 auto; }
+}
+
+/* ---------- detalhe da prova ---------- */
+.acp-detalhe { max-width: 920px; }
+.acp-voltar {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-bottom: 4px;
+  color: var(--tinta-2); font-weight: 600; text-decoration: none;
+}
+.acp-voltar:hover { text-decoration: underline; }
+.acp-topo { margin-bottom: 16px; }
+.acp-topo h1 { margin: 0 0 4px; }
+
+.acp-situacao {
+  background: var(--folha); border-radius: var(--raio); box-shadow: var(--sombra);
+  border-left: 8px solid var(--linha-forte); padding: 22px 24px; margin-bottom: 18px;
+}
+.acp-situacao h2 { margin: 0 0 6px; font-size: 1.45rem; }
+.acp-sit-texto { margin: 0 0 14px; font-size: 1.05rem; color: var(--tinta-2); max-width: 60ch; }
+.acp-sit-nota { margin: 0 0 14px; font-size: .92rem; color: var(--tinta-suave); display: flex; gap: 6px; align-items: center; }
+.acp-sit-acoes { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.sit-caixa-rascunho { border-left-color: var(--tinta-suave); }
+.sit-caixa-em_revisao { border-left-color: var(--amarelo); background: color-mix(in srgb, var(--amarelo-suave) 55%, var(--folha)); }
+.sit-caixa-em_revisao h2 { color: var(--alerta); }
+.sit-caixa-devolvida { border-left-color: var(--perigo); }
+.sit-caixa-devolvida h2 { color: var(--perigo); }
+.sit-caixa-aprovada { border-left-color: var(--verde); background: color-mix(in srgb, var(--verde-suave) 55%, var(--folha)); }
+.sit-caixa-aprovada h2 { color: var(--verde-escuro); }
+.sit-caixa-impressa { border-left-color: var(--azul); }
+
+/* recado da coordenação / do professor */
+.acp-recado {
+  background: var(--papel); border-radius: calc(var(--raio) - 4px); padding: 12px 16px; margin: 0 0 16px;
+  border-left: 4px solid var(--tinta-suave);
+}
+.acp-recado p { margin: 4px 0 0; font-size: 1.12rem; line-height: 1.5; color: var(--tinta); }
+.acp-recado-rotulo { font-weight: 700; font-size: .95rem; color: var(--tinta-2); }
+.acp-recado-ajuste { background: color-mix(in srgb, var(--perigo) 9%, var(--folha)); border-left-color: var(--perigo); }
+.acp-recado-ajuste .acp-recado-rotulo { color: var(--perigo); }
+
+/* menu "Mais" dentro da caixa de situação e da revisão */
+.acp-sit-acoes .menu-mais > summary, .acp-mais > summary { gap: 8px; }
+.menu-mais > summary:focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; }
+.menu-mais > div > .btn { min-height: 46px; }
+
+.acp-detalhes { margin-bottom: 22px; }
+.acp-detalhes > summary { min-height: 44px; align-items: center; }
+.acp-dados { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px 20px; margin: 16px 0 0; }
+.acp-dados div { min-width: 0; }
+.acp-dados dt { font-size: .88rem; color: var(--tinta-suave); }
+.acp-dados dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.acp-instrucoes { margin: 16px 0 0; }
+
+.acp-h2 { font-size: 1.25rem; margin: 8px 0 14px; }
+.acp-h2 small { font-weight: 500; }
+.acp-h2:focus { outline: none; }
+.acp-h2:focus-visible { outline: 3px solid var(--azul); outline-offset: 4px; }
+
+/* barra de decisão (aprovar / devolver) — fica no fim, não gruda na tela */
+.barra-acao.acp-decisao { position: static; box-shadow: var(--sombra); border: 0; }
+.acp-decisao .acoes .btn-caneta:disabled { opacity: .45; }
+
+@media (max-width: 600px) {
+  .acp-situacao { padding: 18px 16px; }
+  .acp-situacao h2 { font-size: 1.25rem; }
+  .acp-sit-acoes > .btn, .acp-sit-acoes > a.btn, .acp-sit-acoes .menu-mais, .acp-sit-acoes .menu-mais > summary { width: 100%; }
+  .acp-sit-acoes .menu-mais > div, .acp-mais > div { left: 0; right: 0; min-width: 0; }
+  .barra-acao.acp-decisao .menu-mais { order: 2; width: 100%; }
+  .barra-acao.acp-decisao .menu-mais > summary { width: 100%; }
+  .barra-acao.acp-decisao .menu-mais > div { bottom: calc(100% + 6px); top: auto; }
+}
+
+/* ---------- revisar ---------- */
+.acp-abas button { min-height: 44px; font-size: 1rem; }
+.acp-rev-topo { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.acp-contador { margin: 0; font-size: 1.1rem; color: var(--tinta-2); }
+.acp-contador strong { color: var(--tinta); }
+.acp-feito {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 14px; padding: 12px 16px; border-radius: calc(var(--raio) - 4px);
+  background: var(--verde-suave); color: var(--verde-escuro); font-weight: 650;
+}
+.acp-vazio .acp-feito { justify-content: center; margin-bottom: 18px; }
+.acp-centro { justify-content: center; }
+.acp-uma .questao { margin-bottom: 0; }
+.acp-uma .questao .enunciado { font-size: 1.08rem; }
+.acp-rev-prova { margin-bottom: 16px; }
+.acp-rev-prova h2 { font-size: 1.25rem; margin: 0 0 4px; }
+.acp-rev-prova h2 a { color: var(--tinta); }
+.acp-rev-prova > p { margin: 0 0 8px; }
+.acp-rev-prova .aviso { margin: 8px 0 12px; display: flex; gap: 8px; align-items: flex-start; }
+.acp-ler { margin: 12px 0 0; }
+.acp-ler > summary { min-height: 44px; align-items: center; }
+.acp-ler-corpo { margin-top: 12px; }
+.acp-rev-prova .barra-acao.acp-decisao { box-shadow: none; padding: 14px 0 0; margin-top: 12px; border-top: 1px solid var(--linha); border-radius: 0; }
+/* na lista de questões, os botões de decisão no rodapé do cartão */
+#corpo .questao .rodape-q .acoes { align-items: center; }
+
+/* ---------- tela de impressão (só a barra em volta; as folhas não mudam) ---------- */
+.barra-impressao.acp-imp {
+  display: block; position: relative; top: auto;
+  background: var(--folha); color: var(--tinta); padding: 14px 20px 12px;
+  border-bottom: 1px solid var(--linha); box-shadow: var(--sombra);
+}
+.acp-imp-linha { display: flex; align-items: center; gap: 12px; min-width: 0; margin-bottom: 12px; }
+.acp-imp-nome { display: flex; flex-direction: column; min-width: 0; }
+.acp-imp-nome strong { font-size: 1.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acp-imp-nome small { color: var(--tinta-suave); }
+.acp-imp-botoes { display: flex; flex-wrap: wrap; gap: 10px; }
+.acp-imp-botoes .btn {
+  flex: 0 1 auto; margin: 0; display: inline-grid; grid-template-columns: auto auto; align-items: center; justify-content: start;
+  text-align: left; white-space: normal; column-gap: 8px; row-gap: 0;
+}
+.barra-impressao.acp-imp #imprimir { margin-left: 0; flex: 0 1 auto; }
+.acp-imp-botoes .btn small { grid-column: 2; font-weight: 500; font-size: .85rem; color: inherit; opacity: .92; }
+.acp-imp-botoes .btn small:empty { display: none; }
+.acp-imp-botoes .btn:not(.btn-caneta) small { color: var(--tinta-suave); opacity: 1; }
+.acp-imp-opcoes { margin-top: 10px; }
+.acp-imp-opcoes > summary {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; list-style: none;
+  font-weight: 700; color: var(--tinta-2); padding: 0 4px;
+}
+.acp-imp-opcoes > summary::-webkit-details-marker { display: none; }
+.acp-imp-opcoes > summary::before { content: '+'; font-weight: 800; color: var(--verde); width: 1em; }
+.acp-imp-opcoes[open] > summary::before { content: '−'; }
+.acp-imp-opcoes > summary:focus-visible { outline: 3px solid var(--azul); outline-offset: 2px; border-radius: 6px; }
+.acp-imp-campos { display: flex; flex-wrap: wrap; gap: 14px 28px; padding: 8px 4px 6px; }
+.acp-imp-campos fieldset { border: 0; padding: 0; margin: 0; }
+.acp-imp-campos legend { font-weight: 650; font-size: .95rem; padding: 0; margin-bottom: 6px; color: var(--tinta); }
+.acp-imp-campos .opcoes-botao span { min-height: 44px; }
+.acp-imp-checks { display: flex; flex-direction: column; gap: 10px; justify-content: center; }
+.barra-impressao.acp-imp .check { color: var(--tinta); font-size: 1rem; min-height: 44px; }
+.barra-impressao.acp-imp .check input { accent-color: var(--verde); }
+.acp-imp-rotulo {
+  width: 210mm; max-width: calc(100% - 32px); margin: 28px auto -8px; font-size: 1.05rem; font-weight: 700; color: var(--tinta);
+}
+@media (max-width: 900px) {
+  .barra-impressao.acp-imp { padding: 10px 12px; }
+  .acp-imp-botoes .btn, .barra-impressao.acp-imp #imprimir { flex: 1 1 100%; }
+  .acp-imp-campos { gap: 14px; }
+}
+/* no celular a folha A4 não cabe: a prévia rola dentro dela mesma, sem empurrar a tela para o lado */
+@media screen and (max-width: 600px) {
+  .modo-impressao #folhas { overflow-x: auto; }
+}
+@media print {
+  .acp-imp-rotulo { display: none !important; }
+}
+
+/* ---------- fila de impressão (direção) ---------- */
+.acp-fila { display: grid; gap: 14px; margin-bottom: 22px; }
+.acp-fila > .card { margin: 0; }
+.acp-fila-item { display: grid; grid-template-columns: 120px 1fr auto; align-items: center; gap: 20px; }
+.acp-fila-data {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  padding: 12px 8px; border-radius: calc(var(--raio) - 4px); background: var(--papel); color: var(--tinta);
+}
+.acp-fila-data span { font-size: .82rem; color: var(--tinta-suave); font-weight: 600; }
+.acp-fila-data strong { font-size: 1.9rem; line-height: 1.1; font-weight: 800; }
+.acp-fila-data small { font-size: .9rem; font-weight: 600; color: var(--tinta-2); }
+.acp-fila-data.urgente { background: var(--amarelo-suave); }
+.acp-fila-data.urgente small, .acp-fila-data.urgente strong { color: var(--alerta); }
+.acp-fila-data.sem-data strong { color: var(--tinta-suave); }
+.acp-fila-info { min-width: 0; }
+.acp-fila-info h2 { font-size: 1.2rem; margin: 0 0 4px; }
+.acp-fila-info h2 a { color: var(--tinta); }
+.acp-fila-info p { margin: 0 0 2px; }
+.acp-fila-copias { margin-top: 6px !important; font-size: 1.02rem; }
+.acp-feitas > summary { min-height: 44px; align-items: center; }
+.acp-lista-feitas { list-style: none; margin: 12px 0 0; padding: 0; }
+.acp-lista-feitas li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--linha); flex-wrap: wrap; }
+.acp-lista-feitas li > div { display: flex; flex-direction: column; min-width: 0; }
+.acp-lista-feitas a:not(.btn) { font-weight: 650; color: var(--tinta); }
+@media (max-width: 700px) {
+  .acp-fila-item { grid-template-columns: 92px 1fr; gap: 14px; }
+  .acp-fila-data strong { font-size: 1.5rem; }
+  .acp-fila-imprimir { grid-column: 1 / -1; width: 100%; }
+  .acp-lista-feitas li .btn { width: 100%; }
+}

@@ -1,238 +1,181 @@
-// Tutorial: passo a passo por perfil, com progresso salvo no navegador e perguntas frequentes.
-import { esc, $, $$ } from '../ui.js';
+// Ajuda: "O que você quer fazer?" — cartões grandes por tarefa do perfil; cada um abre 3 a 5 passos curtos
+// com o botão "Ir para essa tela". Perguntas frequentes curtas, recolhidas.
+import { $, $$ } from '../ui.js';
 import { estado, pode } from '../estado.js';
 import { icone, comIcones } from '../icones.js';
+import { assistente } from '../assistente.js';
 
-// Cada passo: id único, ícone, título, itens (HTML simples) e, opcionalmente, um atalho para a tela.
-const TRILHAS = {
-  professor: {
-    titulo: 'Professor(a)',
-    cor: 'verde',
-    resumo: 'Você cadastra questões com gabarito e monta as provas das suas turmas.',
+// Cada tarefa: id, ícone, título, apoio (1 linha), passos (frases curtas), tela [href] e permissão necessária.
+const TAREFAS = {
+  enviar: {
+    icone: 'documento', titulo: 'Enviar questões de um arquivo', apoio: 'Mande o arquivo do Word com as suas questões.',
     passos: [
-      {
-        id: 'p-painel', icone: 'casa', titulo: 'Conheça o painel',
-        itens: [
-          'O <b>Painel</b> mostra quantas questões você cadastrou, quantas estão aprovadas e quantas voltaram para ajuste.',
-          'Os números no menu (em amarelo) avisam o que precisa da sua atenção, como questões devolvidas.',
-        ],
-        link: ['#/', 'Abrir o painel'],
-      },
-      {
-        id: 'p-questao', icone: 'lapis', titulo: 'Cadastre sua primeira questão',
-        itens: [
-          'Clique em <b>Cadastrar questão</b>.',
-          'Preencha os campos obrigatórios: <b>disciplina</b>, <b>série/ano</b> e <b>dificuldade</b>. Se quiser, informe o <b>valor</b> da questão em pontos (ex.: 0,5) — ele já entra preenchido nas provas.',
-          'Em <b>Habilidades BNCC</b>, digite o código (ex.: <b>EF69AR04</b>) ou uma palavra do conteúdo (ex.: <i>cores</i>) e escolha na lista. Se você colar um enunciado que já traz o código, o sistema oferece adicioná-lo com um clique.',
-          'Escreva o enunciado. Para colocar uma imagem, use o botão <b>[i:imagem] Imagem</b> ou cole com <b>Ctrl+V</b>.',
-          'Questão <b>objetiva</b>: escreva as alternativas e marque o círculo da <b>correta</b> (esse é o gabarito). Se as alternativas já estão dentro de uma imagem, marque “as alternativas já estão no enunciado” e escolha só a letra.',
-          'Questão <b>discursiva</b>: basta o enunciado e quantas linhas o aluno terá para responder. A <b>resposta esperada</b> é opcional — se preencher, ela aparece só no gabarito do professor.',
-          'Confira a <b>pré-visualização</b> à direita e clique em <b>Salvar e enviar para revisão</b>.',
-        ],
-        link: ['#/questoes/nova', 'Cadastrar questão'], perm: 'questoes.criar',
-      },
-      {
-        id: 'p-revisao', icone: 'trocar', titulo: 'Acompanhe a revisão',
-        itens: [
-          'Em <b>Minhas questões</b> você vê a situação de cada uma: <span class="status st-rascunho">Rascunho</span> <span class="status st-em_revisao">Em revisão</span> <span class="status st-aprovada">Aprovada</span> <span class="status st-devolvida">Devolvida</span>.',
-          'Se a supervisão <b>devolver</b>, o comentário dela aparece em vermelho no cartão. Clique em <b>Editar</b>, corrija e envie de novo.',
-          'Só questões <b>aprovadas</b> entram no banco para todos os professores.',
-        ],
-        link: ['#/banco?escopo=minhas', 'Ver minhas questões'], perm: 'questoes.criar',
-      },
-      {
-        id: 'p-auto', icone: 'dado', titulo: 'Gere uma prova automática',
-        itens: [
-          'Clique em <b>Nova prova</b> e preencha <b>disciplina, série/ano, turma(s) e dificuldade</b>. Logo abaixo aparecem as <b>habilidades BNCC</b> dessa disciplina e série, com quantas questões cada uma tem no banco: marque as que a prova deve cobrir (ou nenhuma, para todas). Use o filtro para achar por código ou palavra.',
-          'Escolha <b>Automática</b>, informe quantas questões <b>objetivas</b> e <b>discursivas</b> quer e, se quiser, marque os <b>assuntos</b>.',
-          'A tela mostra quantas questões existem no banco com esses filtros. Clique em <b>Sortear e montar prova</b>.',
-          'Não gostou de uma questão? Clique no botão <b>[i:trocar]</b> ao lado dela para trocar por outra do mesmo nível. Ou use <b>Sortear tudo de novo</b>.',
-          'Na dificuldade <b>Mista</b> o sistema equilibra fáceis, médias e difíceis, da mais fácil para a mais difícil.',
-        ],
-        link: ['#/provas/nova', 'Nova prova'], perm: 'provas.criar',
-      },
-      {
-        id: 'p-manual', icone: 'lista', titulo: 'Ou monte a prova manualmente',
-        itens: [
-          'Em <b>Nova prova</b>, escolha <b>Manual</b>. O banco abre já filtrado pela disciplina, série, dificuldade e pelas habilidades BNCC marcadas.',
-          'Clique em <b>[i:mais] Adicionar à prova</b> nas questões que quiser. A barra azul-marinho embaixo mostra quantas já escolheu.',
-          'Clique em <b>Abrir prova [i:avancar]</b> para organizar. Você pode misturar: sortear algumas e escolher outras à mão.',
-        ],
-        link: ['#/provas/nova', 'Nova prova'], perm: 'provas.criar',
-      },
-      {
-        id: 'p-ajustar', icone: 'documento', titulo: 'Ajuste e envie a prova',
-        itens: [
-          'Reordene com as setas <b>[i:cima] [i:baixo]</b>. O <b>valor</b> de cada questão vem do cadastro e pode ser mudado só nesta prova. A <b>soma dos valores</b> aparece embaixo do título e avisa se não bater com o valor total.',
-          'Para dividir igualmente, informe o <b>valor total</b> e clique em <b>Distribuir valor igualmente</b>. Para voltar aos valores cadastrados, use <b>Usar valor de cada questão</b>.',
-          'Em <b>Impressão</b>, escolha 1 ou 2 colunas, o tamanho da fonte, até <b>4 versões</b> (A, B, C, D) com questões embaralhadas e o <b>cartão-resposta</b>.',
-          'Clique em <b>Salvar e pré-visualizar</b> para ver como vai ficar no papel (aparece a marca “PRÉVIA” enquanto não for aprovada).',
-          'Quando estiver pronta, clique em <b>Salvar e enviar para revisão</b>.',
-        ],
-        link: ['#/provas', 'Ver minhas provas'],
-      },
+      'Clique em <b>Enviar questões</b> e escolha o arquivo do Word (.docx). Pode ser a prova inteira, com as respostas.',
+      'Escolha a <b>disciplina</b>, a <b>série</b> e a <b>dificuldade</b>.',
+      'Confira cada questão: a resposta certa aparece em <b>verde</b> e o que falta aparece em <b>amarelo</b>.',
+      'Marque <b>Conferi</b> e clique no botão verde <b>Salvar</b>. As questões vão para a coordenação.',
     ],
+    tela: '#/questoes/importar', perm: 'questoes.criar',
   },
-  supervisao: {
-    titulo: 'Supervisão / Coordenação',
-    cor: 'azul',
-    resumo: 'Você garante a qualidade: revisa questões e provas antes de irem para a impressão.',
+  escrever: {
+    icone: 'lapis', titulo: 'Escrever uma questão', apoio: 'Digite ou cole uma questão direto na tela.',
     passos: [
-      {
-        id: 's-fila', icone: 'entrada', titulo: 'Abra a revisão pedagógica',
-        itens: [
-          'O número amarelo em <b>Revisão pedagógica</b> mostra quantos itens aguardam você.',
-          'A tela tem duas abas: <b>Questões</b> e <b>Provas</b>. Os mais antigos aparecem primeiro.',
-        ],
-        link: ['#/revisao', 'Abrir revisão'], perm: ['questoes.revisar', 'provas.revisar'],
-      },
-      {
-        id: 's-questoes', icone: 'checkCirculo', titulo: 'Revise as questões',
-        itens: [
-          'Confira o enunciado, as alternativas e o <b>gabarito</b> (destacado em verde).',
-          '<b>Aprovar</b>: a questão entra no banco para todos os professores.',
-          '<b>Devolver</b>: escreva o que precisa ser ajustado. O professor vê seu comentário.',
-          '<b>Corrigir eu mesmo</b>: para erros pequenos, edite direto sem devolver.',
-        ],
-        link: ['#/revisao', 'Revisar questões'], perm: 'questoes.revisar',
-      },
-      {
-        id: 's-provas', icone: 'documento', titulo: 'Revise as provas',
-        itens: [
-          'Na aba <b>Provas</b>, clique em <b>Revisar</b> para abrir a prova completa com o gabarito.',
-          'Use <b>Pré-visualizar</b> para ver a folha como o aluno vai receber.',
-          '<b>Aprovar prova</b> envia para a fila de impressão da direção. A prova fica <b>congelada</b>: mudanças no banco depois não a alteram.',
-          '<b>Devolver com comentário</b> manda de volta para o professor ajustar.',
-        ],
-        link: ['#/revisao', 'Revisar provas'], perm: 'provas.revisar',
-      },
-      {
-        id: 's-reabrir', icone: 'cadeadoAberto', titulo: 'Reabra uma prova se precisar',
-        itens: [
-          'Achou um problema numa prova já aprovada? Abra a prova e clique em <b>Reabrir</b>, explicando o motivo.',
-          'Ela volta para o professor como <span class="status st-devolvida">Devolvida</span> e sai da fila de impressão.',
-        ],
-        link: ['#/provas', 'Provas da escola'], perm: 'provas.revisar',
-      },
-      {
-        id: 's-banco', icone: 'camadas', titulo: 'Acompanhe o banco inteiro',
-        itens: [
-          'No <b>Banco de questões</b>, as abas <b>Aprovadas / Todas / Minhas</b> mostram o banco completo, inclusive rascunhos.',
-          'Use o filtro <b>Autor</b> para ver as questões de um professor específico.',
-        ],
-        link: ['#/banco?escopo=todas', 'Ver todas as questões'], perm: 'questoes.revisar',
-      },
+      'Abra <b>Escrever uma questão</b> (em <b>Minhas questões</b>, botão <b>Mais</b>).',
+      'Escolha a disciplina, a série e a dificuldade.',
+      'Escreva ou cole a questão. Se colar com as alternativas a), b), c), o sistema separa sozinho.',
+      'Clique na letra da <b>resposta certa</b> (ela fica verde) e depois em <b>Salvar e enviar para revisão</b>.',
     ],
+    tela: '#/questoes/nova', perm: 'questoes.criar',
   },
-  direcao: {
-    titulo: 'Direção',
-    cor: 'amarelo',
-    resumo: 'Você configura o sistema, cadastra a equipe e imprime as provas aprovadas.',
+  prova: {
+    icone: 'mais', titulo: 'Gerar prova, simulado ou reforço', apoio: 'O gerador usa as questões aprovadas do banco: sorteia ou você escolhe.',
     passos: [
-      {
-        id: 'd-escola', icone: 'escola', titulo: 'Configure a escola',
-        itens: [
-          'Em <b>Configurações › Escola e cabeçalho</b>, informe nome, endereço, cidade e o <b>logo da escola</b>.',
-          'Esses dados aparecem no cabeçalho de todas as provas impressas.',
-        ],
-        link: ['#/config', 'Abrir configurações'], perm: 'config.gerenciar',
-      },
-      {
-        id: 'd-series', icone: 'camadas', titulo: 'Séries, turmas, disciplinas e assuntos',
-        itens: [
-          'Em <b>Séries e turmas</b>, ajuste a lista de séries/anos e as turmas (A, B, C…).',
-          'Em <b>Disciplinas e assuntos</b>, crie ou renomeie disciplinas e organize os assuntos de cada uma.',
-        ],
-        link: ['#/config', 'Abrir configurações'], perm: 'config.gerenciar',
-      },
-      {
-        id: 'd-usuarios', icone: 'usuarios', titulo: 'Cadastre a equipe',
-        itens: [
-          'Em <b>Usuários › [i:mais] Novo usuário</b>, informe nome, login, <b>perfil</b> (Professor, Supervisão ou Direção) e uma senha inicial.',
-          'Marque as <b>disciplinas</b> de cada professor: elas aparecem primeiro quando ele cadastra questões.',
-          'Alguém saiu da escola? <b>Desative</b> o usuário em vez de apagar (o histórico continua).',
-          'Esqueceram a senha? Edite o usuário e defina uma nova.',
-          '<b>Importante:</b> troque a senha das contas de demonstração ou desative-as.',
-        ],
-        link: ['#/usuarios', 'Abrir usuários'], perm: 'usuarios.gerenciar',
-      },
-      {
-        id: 'd-permissoes', icone: 'chave', titulo: 'Ajuste as permissões (opcional)',
-        itens: [
-          'Em <b>Configurações › Permissões por perfil</b>, marque o que cada perfil pode fazer.',
-          'Exemplo: deixar o professor imprimir as próprias provas aprovadas.',
-        ],
-        link: ['#/config', 'Abrir configurações'], perm: 'config.gerenciar',
-      },
-      {
-        id: 'd-imprimir', icone: 'impressora', titulo: 'Imprima as provas aprovadas',
-        itens: [
-          'A <b>Fila de impressão</b> lista as provas aprovadas, ordenadas pela <b>data de aplicação</b>, com o número de cópias pedido.',
-          'Clique em <b>[i:impressora] Imprimir</b>. Escolha o que sai: <b>Prova</b>, <b>Cartão-resposta</b> e a versão.',
-          'Para o professor, marque <b>Gabarito (cartão marcado)</b>: sai o mesmo cartão-resposta do aluno com a bolinha certa preenchida de preto — é só comparar para corrigir.',
-          'Para gerar PDF, escolha <b>Salvar como PDF</b> na janela de impressão.',
-          'Depois de imprimir, confirme <b>Registrar impressão</b> para tirar a prova da fila.',
-        ],
-        link: ['#/impressao', 'Abrir fila de impressão'], perm: 'provas.imprimir',
-      },
-      {
-        id: 'd-backup', icone: 'disco', titulo: 'Faça backup toda semana',
-        itens: [
-          'Em <b>Configurações › Backup e importação</b>, clique em <b>Baixar backup</b> e guarde o arquivo fora deste computador (pendrive, nuvem).',
-          'Ali também dá para <b>importar questões</b> (por exemplo, as do pendrive SmartProfessor).',
-        ],
-        link: ['#/config', 'Abrir configurações'], perm: 'dados.backup',
-      },
+      'Clique em <b>Gerar prova</b> e escolha o que quer gerar: prova, simulado, recuperação, reforço, lista…',
+      'Escolha a disciplina, a série, a turma e a dificuldade.',
+      'Escolha quem escolhe as questões: <b>o sistema (sorteio)</b> ou <b>você</b>.',
+      'Se você escolher, clique em <b>Pôr na prova</b> nas questões que quiser e depois em <b>Abrir a prova</b>.',
+      'Confira a prova e clique no botão verde para mandar para a coordenação.',
     ],
+    tela: '#/provas/nova', perm: 'provas.criar',
+  },
+  corrigir: {
+    icone: 'trocar', titulo: 'Corrigir uma questão devolvida', apoio: 'A coordenação pediu um ajuste.',
+    passos: [
+      'Abra <b>Minhas questões</b>. As que precisam de ajuste aparecem no topo, com o pedido da coordenação.',
+      'Leia o pedido e clique em <b>Corrigir</b>.',
+      'Faça a mudança e clique em <b>Salvar e enviar para revisão</b>.',
+    ],
+    tela: '#/banco?escopo=minhas', perm: 'questoes.criar',
+  },
+  minhasProvas: {
+    icone: 'entrada', titulo: 'Ver como estão minhas provas', apoio: 'Saiba se a prova já foi aprovada.',
+    passos: [
+      'Abra <b>Minhas provas</b> no menu.',
+      '<b>Em revisão</b>: está com a coordenação. <b>Aprovada</b>: pronta para imprimir. <b>Devolvida</b>: precisa de ajuste.',
+      'Clique no nome da prova para abrir, ver a prévia ou corrigir.',
+    ],
+    tela: '#/provas', perm: 'provas.criar',
+  },
+  revisarQuestoes: {
+    icone: 'checkCirculo', titulo: 'Revisar questões', apoio: 'Aprove ou devolva o que os professores mandaram.',
+    passos: [
+      'Abra <b>Revisar</b>. O número amarelo no menu mostra quantas esperam por você.',
+      'Leia a questão e confira a resposta certa (em verde).',
+      'Está certa? Clique em <b>Aprovar</b>. Ela entra no banco para todos.',
+      'Precisa mudar? Clique em <b>Devolver</b> e escreva o que ajustar. Erro pequeno: corrija você mesmo.',
+    ],
+    tela: '#/revisao', perm: 'questoes.revisar',
+  },
+  revisarProvas: {
+    icone: 'documento', titulo: 'Revisar provas', apoio: 'Confira a prova antes de ir para a impressão.',
+    passos: [
+      'Abra <b>Revisar</b> e escolha a prova.',
+      'Veja a prova completa e a prévia da folha como o aluno vai receber.',
+      '<b>Aprovar</b> manda para a impressão da direção. <b>Devolver</b> volta para o professor com o seu comentário.',
+      'Achou um problema numa prova já aprovada? Abra a prova e clique em <b>Reabrir</b>.',
+    ],
+    tela: '#/revisao', perm: 'provas.revisar',
+  },
+  todasQuestoes: {
+    icone: 'camadas', titulo: 'Ver todas as questões da escola', apoio: 'Inclusive as que ainda não foram aprovadas.',
+    passos: [
+      'Abra o <b>Banco de questões</b> e clique em <b>Todas</b>.',
+      'Use as pílulas de situação para ver só as que esperam revisão, as devolvidas ou os rascunhos.',
+      'Em <b>Mais filtros</b>, escolha <b>Quem escreveu</b> para ver as questões de um professor.',
+    ],
+    tela: '#/banco?escopo=todas', perm: 'questoes.revisar',
+  },
+  imprimir: {
+    icone: 'impressora', titulo: 'Imprimir provas', apoio: 'As provas aprovadas esperam por você.',
+    passos: [
+      'Abra <b>Imprimir</b>. As provas aparecem pela data em que serão aplicadas.',
+      'Clique em <b>Imprimir</b> na prova e escolha o que sai: a prova, o cartão-resposta ou o gabarito do professor.',
+      'Para gerar um PDF, escolha <b>Salvar como PDF</b> na janela de impressão.',
+      'Depois de imprimir, confirme para a prova sair da lista.',
+    ],
+    tela: '#/impressao', perm: 'provas.imprimir',
+  },
+  cadastrar: {
+    icone: 'usuarios', titulo: 'Cadastrar professores', apoio: 'Crie o acesso de cada pessoa da escola.',
+    passos: [
+      'Abra <b>Usuários</b> e clique em <b>Cadastrar professor(a)</b>.',
+      'Escreva o nome, o usuário para entrar e uma senha para o primeiro acesso.',
+      'Marque as disciplinas que a pessoa dá aula e clique em <b>Cadastrar</b>.',
+      'Esqueceram a senha? Clique em <b>Editar</b> na pessoa e escreva uma nova. Alguém saiu da escola? Desmarque <b>Pode entrar no sistema</b>.',
+    ],
+    tela: '#/usuarios', perm: 'usuarios.gerenciar',
+  },
+  cabecalho: {
+    icone: 'escola', titulo: 'Configurar o cabeçalho da prova', apoio: 'Nome da escola, imagens e letra da prova.',
+    passos: [
+      'Abra <b>Configurações</b>, na aba <b>Escola e cabeçalho da prova</b>.',
+      'Mude as linhas do topo e as imagens da esquerda e da direita. A prévia mostra como vai sair.',
+      'Escolha a letra da prova vendo o exemplo de cada uma.',
+      'Clique no botão verde <b>Salvar</b>.',
+    ],
+    tela: '#/config', perm: 'config.gerenciar',
+  },
+  copia: {
+    icone: 'disco', titulo: 'Fazer a cópia de segurança', apoio: 'Uma vez por semana, para não perder nada.',
+    passos: [
+      'Abra <b>Configurações</b>, na aba <b>Cópia de segurança</b>.',
+      'Clique em <b>Baixar a cópia de segurança</b>.',
+      'Guarde o arquivo fora deste computador: pendrive ou nuvem.',
+    ],
+    tela: '#/config', perm: 'dados.backup',
+  },
+  permissoes: {
+    icone: 'chave', titulo: 'Mudar quem pode fazer o quê', apoio: 'Ex.: deixar o professor imprimir as provas dele.',
+    passos: [
+      'Abra <b>Configurações</b>, na aba <b>Quem pode fazer o quê</b>.',
+      'Marque ou desmarque o que cada grupo pode fazer.',
+      'Clique no botão verde <b>Salvar</b>.',
+    ],
+    tela: '#/config', perm: 'config.gerenciar',
   },
 };
 
+// tarefas do dia a dia de cada perfil (na ordem de uso)
+const DO_PERFIL = {
+  professor: ['enviar', 'escrever', 'prova', 'corrigir', 'minhasProvas'],
+  supervisao: ['revisarQuestoes', 'revisarProvas', 'todasQuestoes', 'prova'],
+  direcao: ['imprimir', 'cadastrar', 'cabecalho', 'copia', 'permissoes'],
+};
+
+// links antigos "?passo=..." continuam funcionando
+const PASSOS_ANTIGOS = {
+  'p-painel': 'enviar', 'p-importar': 'enviar', 'p-questao': 'escrever', 'p-revisao': 'corrigir', 'p-auto': 'prova', 'p-manual': 'prova', 'p-ajustar': 'minhasProvas',
+  's-fila': 'revisarQuestoes', 's-questoes': 'revisarQuestoes', 's-provas': 'revisarProvas', 's-reabrir': 'revisarProvas', 's-banco': 'todasQuestoes',
+  'd-escola': 'cabecalho', 'd-series': 'cabecalho', 'd-usuarios': 'cadastrar', 'd-permissoes': 'permissoes', 'd-imprimir': 'imprimir', 'd-backup': 'copia',
+};
+
 const FAQ = [
-  ['O que é o código BNCC (ex.: EF69AR04)?', 'É a <b>habilidade da Base Nacional Comum Curricular</b> que a questão trabalha. <b>EF</b> = Ensino Fundamental, <b>69</b> = do 6º ao 9º ano, <b>AR</b> = Arte, <b>04</b> = número da habilidade. Ele aparece antes do enunciado na prova impressa (dá para esconder em <b>Códigos BNCC</b>) e serve de filtro no banco e na geração de provas.'],
-  ['A letra está pequena. Dá para aumentar?', 'Sim. No menu lateral, em <b>Texto</b>, escolha <b>A+</b> ou <b>A++</b>. A escolha fica salva neste navegador. No celular, abra o menu pelo botão <b>[i:menu]</b>.'],
-  ['Estou perdido em uma tela. Onde encontro ajuda?', 'Clique em <b>[i:ajuda] Ajuda desta tela</b> (no canto superior direito) ou no botão <b>[i:ajuda]</b> da barra de cima no celular: o tutorial abre direto no passo daquela tela.'],
-  ['Esqueci minha senha. E agora?', 'Peça para a direção: em <b>Usuários</b>, ela edita sua conta e define uma nova senha. Depois troque em <b>Minha conta</b>.'],
-  ['Cadastrei uma questão, mas ela não aparece no banco.', 'O banco mostra só questões <b>aprovadas</b>. Veja a situação dela em <b>Minhas questões</b>: provavelmente está <i>Em revisão</i> ou foi <i>Devolvida</i>.'],
-  ['O sorteio trouxe menos questões do que pedi.', 'Não há questões aprovadas suficientes com aqueles filtros. Tente a dificuldade <b>Mista</b>, marque mais assuntos (ou nenhum, para todos) ou cadastre novas questões.'],
-  ['Preciso mudar uma prova que já enviei.', 'Se ainda não foi revisada, abra a prova e clique em <b>Retirar da revisão</b>. Se já foi aprovada, peça para a supervisão <b>Reabrir</b>.'],
-  ['A prova que eu estava montando sumiu?', 'Não. Ela fica guardada <b>neste navegador</b> até você salvar: clique em <b>Prova em montagem</b> no menu. Atenção: em outro computador ela não aparece até ser salva.'],
-  ['Como coloco fórmulas, gráficos ou figuras?', 'Cole a imagem com <b>Ctrl+V</b> ou use o botão <b>[i:imagem] Imagem</b>. Fórmulas mais complexas: por enquanto, como imagem (um print da fórmula).'],
-  ['O que são as versões A, B, C, D?', 'São cópias da mesma prova com as questões (e, se marcado, as alternativas) em ordens diferentes, para evitar cola. O gabarito do professor traz a resposta de cada versão.'],
-  ['Saiu a data e o endereço do site no topo da folha. Como tiro?', 'Isso é o navegador. Na janela de impressão, abra <b>Mais configurações</b> e desmarque <b>Cabeçalhos e rodapés</b>.'],
-  ['Como gero um PDF da prova?', 'Na tela de impressão, clique em <b>Imprimir</b> e, na janela do navegador, escolha a impressora <b>Salvar como PDF</b>.'],
+  ['A letra está pequena. Dá para aumentar?', 'Sim. Clique no botão <b>[i:ajuda] Assistente</b>, no alto da tela, abra <b>Acessibilidade</b> e escolha <b>A+</b>. Ali também tem <b>alto contraste</b>.'],
+  ['Esqueci minha senha. E agora?', 'Peça para a direção. Ela coloca uma senha nova para você. Depois, troque em <b>Minha conta</b>.'],
+  ['Mandei uma questão, mas ela não aparece no banco.', 'O banco mostra só as questões <b>aprovadas</b>. Veja em <b>Minhas questões</b>: ela pode estar com a coordenação ou ter voltado para ajuste.'],
+  ['A prova que eu estava montando sumiu?', 'Não. Ela fica guardada <b>neste computador</b> até você salvar. Clique em <b>Prova em montagem</b> no menu.'],
+  ['Preciso mudar uma prova que já mandei.', 'Se ainda não foi revisada, abra a prova e clique em <b>Retirar da revisão</b>. Se já foi aprovada, peça para a coordenação <b>Reabrir</b>.'],
+  ['O sorteio trouxe menos questões do que pedi.', 'Não há questões aprovadas suficientes com aquela escolha. Tente a dificuldade <b>Mista</b> ou marque mais assuntos.'],
+  ['Como coloco figuras ou fórmulas?', 'Cole a imagem com <b>Ctrl+V</b> ou use o botão <b>[i:imagem] Imagem</b>. Fórmulas difíceis: cole como imagem.'],
+  ['O que é o código BNCC (ex.: EF69AR04)?', 'É a habilidade da Base Nacional Comum Curricular que a questão trabalha. Serve para filtrar questões e montar provas.'],
+  ['O que são as versões A, B, C, D?', 'A mesma prova com as questões em ordens diferentes, para evitar cola. O gabarito traz a resposta de cada versão.'],
+  ['Saiu a data e o site no topo da folha impressa.', 'Na janela de impressão, abra <b>Mais configurações</b> e desmarque <b>Cabeçalhos e rodapés</b>.'],
 ];
 
-// ---------------------------------------------------------------------------
-// Progresso (por usuário, guardado no navegador)
-// ---------------------------------------------------------------------------
-const chave = () => 'tutorial:' + estado.eu.id;
-function lerFeitos() {
-  try { return new Set(JSON.parse(localStorage.getItem(chave())) || []); } catch { return new Set(); }
-}
-function salvarFeitos(set) {
-  try { localStorage.setItem(chave(), JSON.stringify([...set])); } catch { /* sem armazenamento: progresso só nesta visita */ }
-}
 const podeAlgum = (perm) => !perm || (Array.isArray(perm) ? perm.some(pode) : pode(perm));
-
-// perfil cuja trilha aparece primeiro
-const perfilPadrao = () => (TRILHAS[estado.eu.perfil] ? estado.eu.perfil : 'professor');
+const perfilPadrao = () => (DO_PERFIL[estado.eu.perfil] ? estado.eu.perfil : 'professor');
 
 // ---------------------------------------------------------------------------
-// Aviso no painel
+// Aviso no painel (mantido exportado; não é mais usado pelo Início)
 // ---------------------------------------------------------------------------
 const chaveBanner = () => 'tutorial-banner-oculto:' + estado.eu.id;
 export function bannerTutorial() {
   try { if (localStorage.getItem(chaveBanner())) return ''; } catch { /* mostra o aviso */ }
-  const trilha = TRILHAS[perfilPadrao()];
-  const feitos = lerFeitos();
-  const n = trilha.passos.filter((p) => feitos.has(p.id)).length;
-  if (n === trilha.passos.length) return '';
   return `
     <div class="banner-tutorial">
       <div class="bt-icone">${icone('capelo', { tamanho: '30' })}</div>
-      <div class="bt-texto"><strong>Tutorial</strong>
-        <span>${n} de ${trilha.passos.length} etapas concluídas</span></div>
-      <div class="acoes"><a class="btn btn-caneta" href="#/tutorial">Abrir tutorial</a><button class="btn btn-fantasma" data-ocultar-banner>Agora não</button></div>
+      <div class="bt-texto"><strong>Precisa de ajuda?</strong><span>Veja o passo a passo de cada tarefa.</span></div>
+      <div class="acoes"><a class="btn btn-caneta" href="#/tutorial">Abrir a ajuda</a><button class="btn btn-fantasma" data-ocultar-banner>Agora não</button></div>
     </div>`;
 }
 export function ligarBannerTutorial(el) {
@@ -247,102 +190,70 @@ export function ligarBannerTutorial(el) {
 // ---------------------------------------------------------------------------
 // Tela
 // ---------------------------------------------------------------------------
-let abaAtual = null;
-
 export async function telaTutorial(el, { query = {} } = {}) {
-  if (!abaAtual) abaAtual = perfilPadrao();
-  // vindo do botão "Ajuda desta tela": abre a trilha que contém o passo pedido
-  const passoPedido = query.passo && Object.entries(TRILHAS).find(([, t]) => t.passos.some((p) => p.id === query.passo));
-  if (passoPedido) abaAtual = passoPedido[0];
-  const feitos = lerFeitos();
+  const minhas = DO_PERFIL[perfilPadrao()].filter((k) => podeAlgum(TAREFAS[k].perm));
+  // outras tarefas que o perfil também pode fazer (ex.: coordenação que também faz prova)
+  const outras = Object.keys(TAREFAS).filter((k) => !minhas.includes(k) && podeAlgum(TAREFAS[k].perm));
+  const pedido = query.passo && (TAREFAS[query.passo] ? query.passo : PASSOS_ANTIGOS[query.passo]);
 
-  const fluxo = [
-    ['verde', 'Professor(a)', 'cadastra questões com gabarito'],
-    ['azul', 'Supervisão', 'revisa e aprova as questões'],
-    ['verde', 'Professor(a)', 'gera a prova (automática ou manual)'],
-    ['azul', 'Supervisão', 'aprova a prova'],
-    ['amarelo', 'Direção', 'imprime e registra'],
-  ];
-
-  el.innerHTML = `
-    <div class="cabecalho-pagina">
-      <div><h1>Tutorial</h1></div>
-      <div class="acoes"><button class="btn btn-fantasma" id="reiniciar">Recomeçar progresso</button></div>
-    </div>
-
-    <div class="card">
-      <h3>Como uma prova nasce</h3>
-      <ol class="fluxo">
-        ${fluxo.map(([cor, quem, oque], i) => `<li class="fluxo-passo cor-${cor}"><span class="fluxo-n">${i + 1}</span><strong>${quem}</strong><small>${oque}</small></li>`).join('')}
-      </ol>
-    </div>
-
-    <div class="abas mt" role="tablist">
-      ${Object.entries(TRILHAS).map(([k, t]) => `<button data-aba="${k}" class="${k === abaAtual ? 'ativa' : ''}">${t.titulo}${k === estado.eu.perfil ? ' (você)' : ''}</button>`).join('')}
-    </div>
-    <div id="trilha"></div>
-
-    <div class="card mt">
-      <h3>Perguntas frequentes</h3>
-      <div class="faq">
-        ${FAQ.map(([p, r]) => `<details><summary>${p}</summary><p>${comIcones(r)}</p></details>`).join('')}
-      </div>
-    </div>`;
-
-  function desenharTrilha() {
-    const t = TRILHAS[abaAtual];
-    const n = t.passos.filter((p) => feitos.has(p.id)).length;
-    const pct = Math.round((n / t.passos.length) * 100);
-    $('#trilha', el).innerHTML = `
-      <div class="trilha-topo cor-${t.cor}">
-        <div class="progresso"><div class="progresso-barra" style="width:${pct}%"></div></div>
-        <small>${n} de ${t.passos.length} etapas concluídas${n === t.passos.length ? ' — trilha concluída.' : ''}</small>
-      </div>
-      <ol class="passos">
-        ${t.passos.map((p, i) => {
-          const feito = feitos.has(p.id);
-          const temAcesso = podeAlgum(p.perm);
-          return `
-          <li class="passo ${feito ? 'feito' : ''}" data-passo="${p.id}">
-            <div class="passo-marca"><span class="passo-icone">${icone(p.icone, { tamanho: '26' })}</span><span class="passo-n">${i + 1}</span></div>
-            <div class="passo-corpo">
-              <h3>${p.titulo}</h3>
-              <ul>${p.itens.map((x) => `<li>${comIcones(x)}</li>`).join('')}</ul>
-              <div class="flex mt">
-                ${p.link ? (temAcesso ? `<a class="btn btn-sm btn-primario" href="${p.link[0]}">${p.link[1]} ${icone('avancar')}</a>` : '<small class="suave">Esta etapa é feita por outro perfil.</small>') : ''}
-                <label class="check"><input type="checkbox" data-feito ${feito ? 'checked' : ''}> Já fiz esta etapa</label>
-              </div>
-            </div>
-          </li>`;
-        }).join('')}
-      </ol>`;
-  }
-
-  $$('[data-aba]', el).forEach((b) => (b.onclick = () => {
-    abaAtual = b.dataset.aba;
-    $$('[data-aba]', el).forEach((x) => x.classList.toggle('ativa', x === b));
-    desenharTrilha();
-  }));
-  $('#trilha', el).addEventListener('change', (e) => {
-    if (!e.target.matches('[data-feito]')) return;
-    const id = e.target.closest('[data-passo]').dataset.passo;
-    if (e.target.checked) feitos.add(id); else feitos.delete(id);
-    salvarFeitos(feitos);
-    desenharTrilha();
-  });
-  $('#reiniciar', el).onclick = () => {
-    feitos.clear();
-    salvarFeitos(feitos);
-    try { localStorage.removeItem(chaveBanner()); } catch { /* ignore */ }
-    desenharTrilha();
+  const cartao = (k) => {
+    const t = TAREFAS[k];
+    return `<button type="button" class="g-tarefa" data-tarefa="${k}">
+      <span class="acao-ico">${icone(t.icone, { tamanho: 28 })}</span>
+      <span class="acao-txt"><strong>${t.titulo}</strong><span>${t.apoio}</span></span>
+      <span class="g-tarefa-seta" aria-hidden="true">${icone('avancar')}</span>
+    </button>`;
   };
 
-  desenharTrilha();
-  if (passoPedido) {
-    const alvo = el.querySelector(`[data-passo="${query.passo}"]`);
-    if (alvo) {
-      alvo.classList.add('destacado');
-      setTimeout(() => alvo.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
-    }
+  function lista() {
+    el.innerHTML = `
+      <div class="cabecalho-pagina"><div><h1>Ajuda</h1><p>O que você quer fazer? Clique e veja o passo a passo.</p></div></div>
+      <div class="g-tarefas" id="tarefas">${minhas.map(cartao).join('')}</div>
+      ${outras.length ? `
+        <details class="mais-opcoes mt" id="outras-tarefas">
+          <summary>Outras tarefas <small>que você também pode fazer</small></summary>
+          <div class="g-tarefas mt">${outras.map(cartao).join('')}</div>
+        </details>` : ''}
+      <div class="card g-assist-aviso mt">
+        <span class="acao-ico">${icone('ajuda', { tamanho: 28 })}</span>
+        <div>
+          <h2>Ajuda na hora, em qualquer tela</h2>
+          <p>Clique no botão ${icone('ajuda')} <b>Assistente</b>, no alto da tela (no celular, é o ${icone('ajuda')} do topo). Ele explica a tela em que você está, <b>mostra onde clicar</b>, <b>lê em voz alta</b> e tem <b>letra maior</b> e <b>alto contraste</b>.</p>
+          <button type="button" class="btn btn-primario" id="abrir-assistente">${icone('ajuda')} Abrir o assistente</button>
+        </div>
+      </div>
+      <div class="card mt">
+        <h2>Perguntas frequentes</h2>
+        <div class="faq">${FAQ.map(([p, r]) => `<details><summary>${p}</summary><p>${comIcones(r)}</p></details>`).join('')}</div>
+      </div>`;
+    $$('[data-tarefa]', el).forEach((b) => (b.onclick = () => abrir(b.dataset.tarefa)));
+    $('#abrir-assistente', el).onclick = () => assistente.abrir();
   }
+
+  function abrir(k) {
+    const t = TAREFAS[k];
+    el.innerHTML = `
+      <div class="cabecalho-pagina">
+        <div><p><button type="button" class="btn btn-fantasma btn-sm g-voltar" id="voltar">${icone('voltar')} Voltar para a ajuda</button></p>
+          <h1>${t.titulo}</h1><p>${t.apoio}</p></div>
+      </div>
+      <div class="card g-passo-a-passo">
+        <ol class="g-passos-ajuda">${t.passos.map((p) => `<li><span>${comIcones(p)}</span></li>`).join('')}</ol>
+      </div>
+      <div class="barra-acao"><span class="suave">Pronto para tentar?</span>
+        <div class="acoes">
+          <button type="button" class="btn" id="voltar2">${icone('voltar')} Voltar</button>
+          <a class="btn btn-caneta btn-grande" id="ir-tela" href="${t.tela}">Ir para essa tela ${icone('avancar')}</a>
+        </div>
+      </div>`;
+    const voltar = () => { lista(); const b = $(`[data-tarefa="${k}"]`, el); if (b) { if (b.closest('details')) b.closest('details').open = true; b.focus(); } };
+    $('#voltar', el).onclick = voltar;
+    $('#voltar2', el).onclick = voltar;
+    $('h1', el).setAttribute('tabindex', '-1');
+    $('h1', el).focus();
+    window.scrollTo(0, 0);
+  }
+
+  if (pedido && TAREFAS[pedido]) abrir(pedido);
+  else lista();
 }

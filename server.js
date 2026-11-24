@@ -45,6 +45,20 @@ const PERMISSOES_PADRAO = {
 
 // Fontes disponíveis para a prova impressa (Arial é o padrão das provas da escola)
 const FONTES_PROVA = ['arial', 'times', 'verdana', 'publicsans'];
+// cabeçalho institucional das provas (modelo da escola: logo do governo | linhas | logo da escola)
+const CABECALHO_PADRAO = {
+  cabecalho: [
+    'GOVERNO DO ESTADO DE RONDÔNIA',
+    'SECRETARIA DE ESTADO DA EDUCAÇÃO',
+    'ESCOLA ESTADUAL DE ENSINO FUNDAMENTAL E MÉDIO',
+    'DEPUTADO GENIVAL NUNES DA COSTA',
+  ].join('\n'),
+  programa: 'PROGRAMA DE EDUCAÇÃO INTEGRAL DO ESTADO DE RONDÔNIA - PEI',
+  logoEsquerda: '/img/cabecalho-governo-ro.png',
+  logo: '/img/cabecalho-escola.jpg',
+};
+// logo: imagem enviada (data URL) ou uma das imagens que acompanham o sistema
+const lerLogo = (v) => { const s = String(v || ''); return s.startsWith('data:image/') || /^\/img\/[\w.-]+\.(png|jpe?g)$/.test(s) ? s : ''; };
 
 // A direção nunca perde estas permissões (evita trancar o sistema).
 const PERMISSOES_FIXAS_DIRECAO = ['usuarios.gerenciar', 'config.gerenciar'];
@@ -76,7 +90,7 @@ function carregarDb() {
     db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
     migrar();
   } else {
-    db = require('./seed.js')({ uid, agora, hashSenha, PERMISSOES_PADRAO });
+    db = require('./seed.js')({ uid, agora, hashSenha, PERMISSOES_PADRAO, CABECALHO_PADRAO });
     salvarDb();
     console.log('  Banco criado em data/db.json com dados de exemplo.');
   }
@@ -89,6 +103,12 @@ function migrar() {
   db.config.turmas = db.config.turmas || ['A', 'B', 'C', 'D', 'E', 'Única'];
   if (db.config.escola && db.config.escola.mostrarLogoPei === undefined) db.config.escola.mostrarLogoPei = true;
   if (db.config.escola && !FONTES_PROVA.includes(db.config.escola.fonteProva)) db.config.escola.fonteProva = 'arial';
+  // bancos anteriores ao cabeçalho no modelo da escola
+  if (db.config.escola && db.config.escola.cabecalho === undefined) {
+    const e = db.config.escola;
+    if (e.nome === 'Escola Municipal Exemplo') Object.assign(e, { nome: 'EEEFM Deputado Genival Nunes da Costa', endereco: '', cidade: 'Rondônia' });
+    Object.assign(e, CABECALHO_PADRAO, e.logo ? { logo: e.logo } : {});
+  }
   db.provas.forEach((p) => {
     if (!p.dificuldade) p.dificuldade = 'mista';
     if (!p.modo) p.modo = 'manual';
@@ -110,7 +130,7 @@ function salvarDb() {
 }
 
 function permissoesDo(user) {
-  const lista = new Set((db.config.permissoes[user.perfil] || []).filter((p) => PERMISSOES[p]));
+  const lista = new Set((Object.prototype.hasOwnProperty.call(db.config.permissoes, user.perfil) ? db.config.permissoes[user.perfil] : []).filter((p) => Object.prototype.hasOwnProperty.call(PERMISSOES, p)));
   if (user.perfil === 'direcao') PERMISSOES_FIXAS_DIRECAO.forEach((p) => lista.add(p));
   return [...lista];
 }
@@ -118,7 +138,7 @@ function pode(user, perm) {
   return permissoesDo(user).includes(perm);
 }
 function usuarioPublico(u) {
-  return { id: u.id, nome: u.nome, login: u.login, perfil: u.perfil, disciplinas: u.disciplinas || [], ativo: u.ativo !== false };
+  return { id: u.id, nome: u.nome, login: u.login, perfil: u.perfil, disciplinas: u.disciplinas || [], ativo: u.ativo !== false, assistente: !!u.assistente };
 }
 
 // ---------------------------------------------------------------------------
@@ -199,6 +219,7 @@ function registrar(obj, user, acao, comentario) {
 // ---------------------------------------------------------------------------
 // importando = true relaxa série/dificuldade (material externo nem sempre traz essa informação)
 function normalizarQuestao(b, { importando = false } = {}) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) falha(400, 'Questão inválida.');
   const tipo = b.tipo === 'discursiva' ? 'discursiva' : 'objetiva';
   const difOk = [1, 2, 3].includes(Number(b.dificuldade));
   if (!difOk && !importando) falha(400, 'Escolha a dificuldade da questão.');
@@ -232,7 +253,7 @@ function normalizarQuestao(b, { importando = false } = {}) {
     q.alternativas = Array.from({ length: n }, (_, i) => ({ texto: 'ABCDEF'[i], correta: i === certa }));
   } else if (tipo === 'objetiva') {
     q.alternativas = (Array.isArray(b.alternativas) ? b.alternativas : [])
-      .map((a) => ({ texto: String(a.texto || '').trim().slice(0, 5000), correta: !!a.correta }))
+      .map((a) => ({ texto: String((a && a.texto) || '').trim().slice(0, 5000), correta: !!(a && a.correta) }))
       .filter((a) => a.texto);
     if (q.alternativas.length < 2) falha(400, 'Uma questão objetiva precisa de pelo menos 2 alternativas.');
     if (q.alternativas.length > 6) falha(400, 'Máximo de 6 alternativas.');
@@ -285,6 +306,7 @@ function normalizarProva(b, user) {
     bimestre: txt(b.bimestre, 40),
     data: txt(b.data, 20),
     valorTotal: txt(b.valorTotal, 10),
+    conteudo: txt(b.conteudo, 500),
     instrucoes: txt(b.instrucoes, 3000),
     copias: Math.max(0, Math.min(5000, Number(b.copias) || 0)),
     itens: [],
@@ -339,9 +361,16 @@ function podeVerProva(user, p) {
 function acharProva(id) {
   return db.provas.find((p) => p.id === id) || falha(404, 'Prova não encontrada.');
 }
-function provaCompleta(p) {
+function provaCompleta(p, user = null) {
   // após aprovada, a prova usa a cópia congelada das questões (snapshot)
-  const questoes = p.snapshot || p.itens.map((it) => db.questoes.find((q) => q.id === it.questaoId)).filter(Boolean);
+  if (p.snapshot) return { ...p, questoes: p.snapshot };
+  const questoes = p.itens.map((it) => db.questoes.find((q) => q.id === it.questaoId)).filter(Boolean)
+    // questão que voltou a ser rascunho de outra pessoa: não mostra o texto novo nem o gabarito
+    .map((q) => (!user || podeVerQuestao(user, q) ? q : {
+      id: q.id, codigo: q.codigo, autorId: q.autorId, status: q.status, disciplinaId: q.disciplinaId, serie: q.serie,
+      dificuldade: q.dificuldade, tipo: q.tipo, alternativas: [], bncc: [], historico: [],
+      enunciado: '<p><em>Esta questão está sendo alterada pelo autor e ainda não foi aprovada de novo.</em></p>',
+    }));
   return { ...p, questoes };
 }
 
@@ -386,17 +415,28 @@ rota('POST', '/api/login', 'publico', (ctx) => {
   ctx.setCookie(`sid=${sid}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${SESSION_HOURS * 3600}`);
   return { ok: true };
 });
+function encerrarSessoes(userId, manter = null) {
+  for (const [sid, sessao] of sessoes) if (sessao.userId === userId && sid !== manter) sessoes.delete(sid);
+}
 rota('POST', '/api/logout', 'publico', (ctx) => {
   const sid = lerCookies(ctx.req).sid;
   if (sid) sessoes.delete(sid);
   ctx.setCookie('sid=; HttpOnly; Path=/; Max-Age=0');
   return { ok: true };
 });
+// preferências do próprio usuário
+rota('PUT', '/api/minhas-preferencias', 'logado', (ctx) => {
+  if ('assistente' in ctx.body) ctx.user.assistente = !!ctx.body.assistente;
+  salvarDb();
+  return usuarioPublico(ctx.user);
+});
+
 rota('POST', '/api/minha-senha', 'logado', (ctx) => {
   const u = ctx.user;
   if (!confereSenha(ctx.body.atual || '', u)) falha(400, 'Senha atual incorreta.');
   if (String(ctx.body.nova || '').length < 6) falha(400, 'A nova senha precisa ter pelo menos 6 caracteres.');
   Object.assign(u, hashSenha(ctx.body.nova));
+  encerrarSessoes(u.id, lerCookies(ctx.req).sid);
   salvarDb();
   return { ok: true };
 });
@@ -464,6 +504,39 @@ rota('POST', '/api/questoes', 'questoes.criar', (ctx) => {
   db.questoes.push(q);
   salvarDb();
   return q;
+});
+
+// Várias questões de uma vez (importação de arquivo conferida pelo professor). Tudo ou nada:
+// se uma questão tiver problema, nenhuma é gravada e a mensagem diz qual corrigir.
+rota('POST', '/api/questoes/lote', 'questoes.criar', (ctx) => {
+  const lista = Array.isArray(ctx.body.questoes) ? ctx.body.questoes : [];
+  if (!lista.length) falha(400, 'Nenhuma questão para salvar.');
+  if (lista.length > 300) falha(400, 'Envie no máximo 300 questões por vez.');
+  const dados = lista.map((b, i) => {
+    try {
+      return normalizarQuestao(b);
+    } catch (e) {
+      if (e instanceof HttpError) falha(e.status, `Questão ${txt(b && b.rotulo, 20) || i + 1}: ${e.message}`);
+      throw e;
+    }
+  });
+  const enviar = !!ctx.body.enviar;
+  const ids = dados.map((d) => {
+    db.seq.questao += 1;
+    const q = {
+      id: uid('q'), codigo: 'Q' + String(db.seq.questao).padStart(4, '0'), ...d,
+      autorId: ctx.user.id, status: 'rascunho', criadoEm: agora(), atualizadoEm: agora(), historico: [],
+    };
+    registrar(q, ctx.user, 'importou de arquivo');
+    if (enviar) {
+      q.status = 'em_revisao';
+      registrar(q, ctx.user, 'enviou para revisão');
+    }
+    db.questoes.push(q);
+    return q.id;
+  });
+  salvarDb();
+  return { criadas: ids.length, ids };
 });
 
 rota('PUT', '/api/questoes/:id', 'logado', (ctx) => {
@@ -573,7 +646,7 @@ rota('GET', '/api/provas', 'logado', (ctx) =>
 rota('GET', '/api/provas/:id', 'logado', (ctx) => {
   const p = acharProva(ctx.params.id);
   if (!podeVerProva(ctx.user, p)) falha(403, 'Sem acesso a esta prova.');
-  return provaCompleta(p);
+  return provaCompleta(p, ctx.user);
 });
 
 rota('POST', '/api/provas', 'provas.criar', (ctx) => {
@@ -608,6 +681,17 @@ rota('POST', '/api/provas/:id/enviar', 'logado', (ctx) => {
   if (!['rascunho', 'devolvida'].includes(p.status)) falha(400, 'A prova já foi enviada.');
   p.itens = p.itens.filter((it) => db.questoes.some((q) => q.id === it.questaoId));
   if (!p.itens.length) falha(400, 'Adicione questões antes de enviar.');
+  // toda questão da prova precisa poder ser aprovada pela coordenação
+  const questoes = p.itens.map((it) => db.questoes.find((q) => q.id === it.questaoId));
+  const devolvida = questoes.find((q) => q.status === 'devolvida' && q.autorId === ctx.user.id);
+  if (devolvida) falha(400, `A questão ${devolvida.codigo} voltou da coordenação para ajuste. Corrija a questão (em "Minhas questões") ou tire-a da prova antes de enviar.`);
+  const deOutro = questoes.find((q) => q.autorId !== ctx.user.id && !['aprovada', 'em_revisao'].includes(q.status));
+  if (deOutro) falha(400, `A questão ${deOutro.codigo} está sendo alterada pelo autor e não está aprovada. Troque-a por outra antes de enviar.`);
+  // rascunhos do próprio professor vão juntos para a coordenação conferir
+  questoes.filter((q) => q.status === 'rascunho' && q.autorId === ctx.user.id).forEach((q) => {
+    q.status = 'em_revisao';
+    registrar(q, ctx.user, 'enviou para revisão', 'junto com a prova ' + p.titulo);
+  });
   p.status = 'em_revisao';
   if (ctx.body.copias != null) p.copias = Math.max(0, Math.min(5000, Number(ctx.body.copias) || 0));
   registrar(p, ctx.user, 'enviou para revisão', ctx.body.comentario);
@@ -699,9 +783,11 @@ function dadosUsuario(b, existente) {
   const u = {
     nome: txt(b.nome, 120),
     login: txt(b.login, 60).toLowerCase(),
-    perfil: PERFIS[b.perfil] ? b.perfil : 'professor',
+    perfil: Object.prototype.hasOwnProperty.call(PERFIS, b.perfil) ? b.perfil : 'professor',
     disciplinas: (Array.isArray(b.disciplinas) ? b.disciplinas : []).filter((id) => db.config.disciplinas.some((d) => d.id === id)),
     ativo: b.ativo !== false,
+    // assistente aberto em todas as telas (para quem precisa de mais apoio)
+    assistente: !!b.assistente,
   };
   if (!u.nome || !u.login) falha(400, 'Nome e login são obrigatórios.');
   if (!/^[a-z0-9._-]+$/.test(u.login)) falha(400, 'Login: use apenas letras minúsculas, números, ponto, hífen ou _.');
@@ -725,6 +811,8 @@ rota('PUT', '/api/usuarios/:id', 'usuarios.gerenciar', (ctx) => {
   if (u.id === ctx.user.id && (dados.perfil !== u.perfil || !dados.ativo)) falha(400, 'Você não pode mudar o próprio perfil nem se desativar.');
   Object.assign(u, dados);
   if (ctx.body.senha) Object.assign(u, hashSenha(ctx.body.senha));
+  // senha nova ou usuário desativado: as sessões abertas dele caem
+  if (ctx.body.senha || !u.ativo) encerrarSessoes(u.id, u.id === ctx.user.id ? lerCookies(ctx.req).sid : null);
   salvarDb();
   return usuarioPublico(u);
 });
@@ -732,14 +820,16 @@ rota('PUT', '/api/usuarios/:id', 'usuarios.gerenciar', (ctx) => {
 // --- configurações
 rota('PUT', '/api/config/escola', 'config.gerenciar', (ctx) => {
   const b = ctx.body;
-  const logo = String(b.logo || '');
   db.config.escola = {
     nome: txt(b.nome, 200),
+    cabecalho: String(b.cabecalho || '').split(/\r?\n/).map((l) => txt(l, 120)).filter(Boolean).slice(0, 6).join('\n'),
+    programa: txt(b.programa, 200),
+    logoEsquerda: lerLogo(b.logoEsquerda),
     endereco: txt(b.endereco, 300),
     cidade: txt(b.cidade, 120),
     telefone: txt(b.telefone, 60),
     rodape: txt(b.rodape, 300),
-    logo: logo.startsWith('data:image/') ? logo : '',
+    logo: lerLogo(b.logo),
     mostrarLogoPei: b.mostrarLogoPei !== false,
     fonteProva: FONTES_PROVA.includes(b.fonteProva) ? b.fonteProva : 'arial',
   };
@@ -797,7 +887,7 @@ rota('PUT', '/api/config/permissoes', 'config.gerenciar', (ctx) => {
   const novo = {};
   for (const perfil of Object.keys(PERFIS)) {
     const lista = Array.isArray(ctx.body[perfil]) ? ctx.body[perfil] : [];
-    novo[perfil] = [...new Set(lista.filter((p) => PERMISSOES[p]))];
+    novo[perfil] = [...new Set(lista.filter((p) => typeof p === 'string' && Object.prototype.hasOwnProperty.call(PERMISSOES, p)))];
   }
   PERMISSOES_FIXAS_DIRECAO.forEach((p) => novo.direcao.includes(p) || novo.direcao.push(p));
   db.config.permissoes = novo;
@@ -810,13 +900,43 @@ rota('GET', '/api/backup', 'dados.backup', (ctx) => {
   ctx.setHeader('Content-Disposition', `attachment; filename="banco-questoes-backup-${agora().slice(0, 10)}.json"`);
   return db;
 });
+function validarBackup(b) {
+  const ruim = (msg) => falha(400, 'Arquivo de backup inválido: ' + msg);
+  const obj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+  if (!obj(b.config)) ruim('faltam as configurações.');
+  if (!Array.isArray(b.config.disciplinas) || !Array.isArray(b.config.series)) ruim('faltam disciplinas ou séries.');
+  if (b.config.assuntos != null && !Array.isArray(b.config.assuntos)) ruim('assuntos inválidos.');
+  b.usuarios.forEach((u, i) => {
+    if (!obj(u) || !u.id || typeof u.login !== 'string' || !u.login || !u.salt || !u.hash || !Object.prototype.hasOwnProperty.call(PERFIS, u.perfil)) ruim(`usuário ${i + 1} incompleto.`);
+  });
+  b.questoes.forEach((q, i) => {
+    if (!obj(q) || !q.id || !Array.isArray(q.alternativas)) ruim(`questão ${i + 1} incompleta.`);
+  });
+  b.provas.forEach((p, i) => {
+    if (!obj(p) || !p.id || !Array.isArray(p.itens)) ruim(`prova ${i + 1} incompleta.`);
+  });
+}
+
 rota('POST', '/api/restaurar', 'dados.backup', (ctx) => {
   const b = ctx.body;
   if (!b || !Array.isArray(b.usuarios) || !Array.isArray(b.questoes) || !Array.isArray(b.provas) || !b.config) falha(400, 'Arquivo de backup inválido.');
+  validarBackup(b);
   if (!b.usuarios.some((u) => u.perfil === 'direcao' && u.ativo !== false)) falha(400, 'O backup não tem nenhum usuário da direção ativo.');
+  // migra numa cópia: se algo falhar, o banco atual continua intacto
+  const anterior = db;
+  try {
+    db = JSON.parse(JSON.stringify(b));
+    migrar();
+    // a numeração nunca pode ficar atrás dos códigos que já existem
+    const maior = (lista, campo) => lista.reduce((m, x) => Math.max(m, Number(x[campo]) || 0), 0);
+    db.seq.questao = Math.max(Number(db.seq.questao) || 0, db.questoes.length, ...db.questoes.map((q) => Number(String(q.codigo || '').replace(/\D/g, '')) || 0));
+    db.seq.prova = Math.max(Number(db.seq.prova) || 0, maior(db.provas, 'numero'));
+  } catch (e) {
+    db = anterior;
+    if (e instanceof HttpError) throw e;
+    falha(400, 'Arquivo de backup inválido: ' + e.message);
+  }
   fs.copyFileSync(DB_FILE, path.join(DATA_DIR, `db-antes-restauracao-${Date.now()}.json`));
-  db = b;
-  migrar();
   salvarDb();
   sessoes.clear();
   return { ok: true };
@@ -845,7 +965,9 @@ function lerCorpo(req) {
     req.on('end', () => {
       if (!partes.length) return resolve({});
       try {
-        resolve(JSON.parse(Buffer.concat(partes).toString('utf8')));
+        const dados = JSON.parse(Buffer.concat(partes).toString('utf8'));
+        if (!dados || typeof dados !== 'object' || Array.isArray(dados)) return reject(new HttpError(400, 'Dados inválidos.'));
+        resolve(dados);
       } catch {
         reject(new HttpError(400, 'JSON inválido.'));
       }
@@ -900,6 +1022,16 @@ async function tratarApi(req, res, url) {
       if (!ctx.user) falha(401, 'Sessão expirada. Entre novamente.');
       if (r.acesso !== 'logado' && !pode(ctx.user, r.acesso)) falha(403, 'Seu perfil não tem permissão para esta ação.');
     }
+    if (['POST', 'PUT', 'DELETE'].includes(req.method)) {
+      // pedidos vindos de outra página/site não passam (proteção contra CSRF)
+      const origem = req.headers.origin;
+      if (origem && origem !== 'null') {
+        let host = '';
+        try { host = new URL(origem).host; } catch { /* origem inválida */ }
+        if (host !== req.headers.host) falha(403, 'Pedido de outra origem recusado.');
+      } else if (origem === 'null') falha(403, 'Pedido de outra origem recusado.');
+      if (req.method !== 'DELETE' && !/^application\/json\b/i.test(req.headers['content-type'] || '')) falha(415, 'Envie os dados em JSON.');
+    }
     ctx.body = ['POST', 'PUT'].includes(req.method) ? await lerCorpo(req) : {};
     const resultado = await r.fn(ctx);
     enviarJson(res, 200, resultado, headers);
@@ -938,7 +1070,13 @@ carregarDb();
 
 http
   .createServer((req, res) => {
-    const url = new URL(req.url, 'http://localhost');
+    let url;
+    try {
+      url = new URL(req.url, 'http://localhost');
+    } catch {
+      res.writeHead(400, { ...SEGURANCA, 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('Endereço inválido');
+    }
     if (url.pathname.startsWith('/api/')) return tratarApi(req, res, url);
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405);

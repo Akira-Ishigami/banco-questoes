@@ -1,0 +1,224 @@
+/* Telas: geral (repaginação) — banco de questões, usuários, configurações, ajuda, login e minha conta.
+   Só variáveis de cor do tema (app.css); classes com prefixo g- para não colidir com outras telas. */
+
+/* ---------- pílulas (escolher o que ver) ---------- */
+.g-pilulas { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.g-pilulas button {
+  font: inherit; font-weight: 600; font-size: .95rem; cursor: pointer; min-height: 44px;
+  display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 99px;
+  border: 1.5px solid var(--linha-forte); background: var(--folha); color: var(--tinta-2);
+}
+.g-pilulas button:hover { border-color: var(--tinta-2); color: var(--tinta); }
+.g-pilulas button[aria-pressed="true"] { background: var(--verde); border-color: var(--verde); color: var(--folha); }
+.g-pilulas .g-num {
+  font-variant-numeric: tabular-nums; font-size: .82rem; font-weight: 800; min-width: 24px; text-align: center;
+  padding: 1px 8px; border-radius: 99px; background: var(--papel-2); color: var(--tinta-2);
+}
+.g-pilulas button[aria-pressed="true"] .g-num { background: var(--folha); color: var(--verde-escuro); }
+.g-pilulas button.g-alerta:not([aria-pressed="true"]) .g-num { background: var(--amarelo); color: var(--folha); }
+.g-escopos { margin-bottom: 18px; }
+.g-situacoes { margin: 18px 0 6px; }
+
+/* ---------- banco: cartões de questão limpos ---------- */
+.questao.g-cartao { padding: 20px 22px 16px; }
+.g-cartao-topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.g-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--tinta-suave); font-size: .92rem; font-weight: 600; }
+.g-meta > span:first-child { color: var(--verde-escuro); }
+.g-sep { color: var(--linha-forte); }
+.g-cartao .enunciado { font-size: 1.05rem; line-height: 1.55; }
+.g-cartao .alternativas li { align-items: baseline; flex-wrap: wrap; }
+.g-certa { margin-left: auto; font-size: .78rem; font-weight: 700; color: var(--verde-escuro); white-space: nowrap; }
+.ocultar-gabarito .g-certa { display: none; }
+.g-bncc { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+.g-rodape { margin-top: 14px; }
+.g-rodape .acoes { margin-left: auto; justify-content: flex-end; }
+.g-rodape .menu-mais > summary { color: var(--tinta-2); }
+.g-cartao .comentario-revisao small { color: var(--tinta-2); }
+.questao.g-cartao.selecionada { box-shadow: 0 0 0 2px var(--verde), var(--sombra); }
+
+/* "precisam de ajuste" no topo de Minhas questões */
+.g-ajustes { border-left: 6px solid var(--amarelo); margin-bottom: 20px; }
+.g-ajustes h2 { display: flex; align-items: center; gap: 10px; font-size: 1.3rem; margin-bottom: 4px; }
+.g-ajustes h2 .ico { color: var(--amarelo); }
+.g-ajustes > p { color: var(--tinta-2); margin-bottom: 8px; }
+.g-ajustes-lista { list-style: none; margin: 0; padding: 0; }
+.g-ajustes-lista li { display: flex; align-items: center; gap: 12px 18px; padding: 14px 0; border-top: 1px solid var(--linha); }
+.g-ajuste-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.g-ajuste-txt strong { font-weight: 600; line-height: 1.4; }
+.g-pedido { background: var(--amarelo-suave); border-radius: 10px; padding: 8px 12px; font-size: .95rem; }
+.g-pedido .rotulo { color: var(--alerta); font-weight: 700; }
+.g-ajustes-lista .btn { flex: none; }
+
+/* barra "prova em montagem" (sem menu lateral no tema novo: centralizada) */
+.barra-montagem.g-barra { left: 50%; transform: translateX(-50%); padding: 12px 14px 12px 20px; gap: 18px; width: max-content; max-width: calc(100vw - 32px); }
+.g-barra-txt { display: flex; flex-direction: column; line-height: 1.3; }
+.g-barra-txt strong { font-size: 1rem; }
+.g-barra-txt > span { color: var(--linha); font-size: .92rem; }
+.g-barra-txt .qtd { font-size: 1.2rem; color: var(--amarelo); margin-right: 2px; }
+.g-barra-acoes { display: flex; gap: 8px; align-items: center; }
+.g-barra .btn-fantasma { color: var(--folha); }
+.g-barra .btn-fantasma:hover { background: var(--tinta-2); }
+
+@media (max-width: 600px) {
+  .questao.g-cartao { padding: 16px 16px 14px; }
+  .g-rodape .acoes { width: 100%; }
+  .g-rodape .acoes > .btn { flex: 1 1 auto; }
+  .g-rodape .acoes > .menu-mais { flex: 0 0 auto; }
+  .g-ajustes-lista li { flex-direction: column; align-items: stretch; }
+  .g-pilulas button { padding: 6px 12px; font-size: .9rem; }
+}
+@media (max-width: 900px) {
+  .barra-montagem.g-barra { left: 12px; right: 12px; transform: none; width: auto; flex-wrap: wrap; }
+  .g-barra-acoes { width: 100%; }
+  .g-barra-acoes .btn-caneta { flex: 1; }
+}
+
+/* ---------- usuários: pessoas em cartões ---------- */
+.g-pessoas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; }
+.g-pessoa {
+  display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 6px 16px;
+  background: var(--folha); border-radius: var(--raio); box-shadow: var(--sombra); padding: 16px 18px;
+}
+.g-pessoa.g-inativa { opacity: .7; }
+.g-avatar {
+  width: 48px; height: 48px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--verde-suave); color: var(--verde-escuro); font-weight: 800; font-size: 1rem;
+}
+.g-inativa .g-avatar { background: var(--papel-2); color: var(--tinta-suave); }
+.g-pessoa-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.g-pessoa-txt strong { font-size: 1.05rem; }
+.g-pessoa-txt > span { color: var(--tinta-2); font-size: .95rem; }
+.g-pessoa-txt small { font-size: .85rem; }
+.g-busca-pessoa { max-width: 420px; }
+@media (max-width: 600px) {
+  .g-pessoas { grid-template-columns: 1fr; }
+  .g-pessoa { grid-template-columns: auto 1fr; }
+  .g-pessoa .status { grid-column: 2; justify-self: start; }
+  .g-pessoa .btn { grid-column: 1 / -1; }
+}
+
+/* formulário de pessoa (no modal) */
+.g-fieldset { border: 0; padding: 0; margin: 0 0 18px; min-width: 0; }
+.g-fieldset legend { font-size: .95rem; font-weight: 650; padding: 0; margin-bottom: 8px; color: var(--tinta); }
+.g-fieldset .escolhas { margin-bottom: 0; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.g-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 4px 14px; }
+.g-checks .check, .g-checks-col .check { min-height: 40px; }
+.g-checks-col { display: flex; flex-direction: column; gap: 6px; }
+.g-mostrar-senha { margin: -8px 0 16px; }
+.g-form-pessoa .campo small { color: var(--tinta-suave); }
+
+/* ---------- configurações ---------- */
+.g-abas { margin-bottom: 10px; }
+.g-explica { color: var(--tinta-2); margin: 0 0 18px; font-size: 1rem; }
+.g-arquivo { position: relative; cursor: pointer; }
+.g-arquivo:focus-within { outline: 3px solid var(--verde); outline-offset: 2px; }
+.g-topo-aba { margin-bottom: 16px; }
+
+.g-cab-previa {
+  border: 1.5px dashed var(--linha-forte); border-radius: 12px; padding: 14px 16px; margin: 0 0 18px;
+  background: var(--folha); color: var(--tinta); font-size: .86rem; line-height: 1.3; overflow: hidden;
+}
+.g-cab-linha { display: grid; grid-template-columns: 130px 1fr 130px; align-items: center; gap: 12px; }
+.g-cab-logo { display: flex; justify-content: center; align-items: center; min-height: 50px; }
+.g-cab-logo img { max-width: 130px; max-height: 70px; object-fit: contain; }
+.g-cab-centro { text-align: center; font-weight: 700; text-transform: uppercase; }
+.g-cab-programa { text-align: center; font-weight: 700; margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--linha-forte); }
+@media (max-width: 600px) {
+  .g-cab-linha { grid-template-columns: 54px 1fr 54px; gap: 6px; }
+  .g-cab-logo img { max-width: 54px; max-height: 44px; }
+  .g-cab-previa { font-size: .72rem; padding: 10px; }
+}
+
+.g-logos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-bottom: 14px; }
+.g-logo { display: flex; flex-direction: column; gap: 8px; }
+.g-logo-caixa {
+  height: 90px; border-radius: 12px; background: var(--papel); display: flex; align-items: center; justify-content: center; padding: 8px;
+}
+.g-logo-caixa img { max-height: 74px; max-width: 100%; object-fit: contain; }
+
+.g-disciplinas { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.g-disciplinas .card + .card { margin-top: 0; }
+.g-disciplina h3 { margin: 0; font-size: 1.15rem; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.g-disciplina.g-inativa { opacity: .7; }
+.g-assuntos { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.g-assunto {
+  font: inherit; font-size: .92rem; cursor: pointer; min-height: 36px; padding: 4px 14px; border-radius: 99px;
+  border: 1px solid var(--linha); background: var(--papel); color: var(--tinta-2);
+}
+.g-assunto:hover { border-color: var(--verde); color: var(--verde-escuro); background: var(--verde-suave); }
+
+.g-duas { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; align-items: start; }
+.g-duas .card + .card { margin-top: 0; }
+
+.g-perfis { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+.g-perfil-perm { margin: 0; min-width: 0; }
+.g-perfil-perm legend { float: left; width: 100%; font-size: 1.15rem; margin-bottom: 2px; padding: 0; }
+.g-perfil-perm > p { clear: both; margin-bottom: 10px; }
+.g-perfil-perm .check { align-items: flex-start; line-height: 1.35; padding: 4px 0; }
+.g-perfil-perm .check input { margin-top: 2px; flex: none; }
+.g-travada { color: var(--tinta-suave); }
+.g-perfis .card + .card { margin-top: 0; }
+
+.g-backup h2 { margin-bottom: 6px; }
+.g-backup p { color: var(--tinta-2); }
+
+/* ---------- ajuda ---------- */
+.g-tarefas { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.g-tarefa {
+  font: inherit; text-align: left; cursor: pointer; color: var(--tinta);
+  display: flex; align-items: center; gap: 14px; padding: 20px; min-height: 104px;
+  background: var(--folha); border: 2px solid transparent; border-radius: var(--raio); box-shadow: var(--sombra);
+}
+.g-tarefa:hover { border-color: var(--verde); }
+.g-tarefa .acao-txt { flex: 1; }
+.g-tarefa-seta { color: var(--verde); flex: none; }
+.g-assist-aviso { display: flex; gap: 16px; align-items: flex-start; }
+.g-assist-aviso h2 { font-size: 1.2rem; margin-bottom: 6px; }
+.g-assist-aviso p { color: var(--tinta-2); }
+.g-assist-aviso .acao-ico { flex: none; }
+.g-passos-ajuda { list-style: none; counter-reset: passo; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.g-passos-ajuda li { counter-increment: passo; display: grid; grid-template-columns: 40px 1fr; gap: 14px; align-items: start; font-size: 1.08rem; line-height: 1.5; }
+.g-passos-ajuda li::before {
+  content: counter(passo); width: 40px; height: 40px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--verde); color: var(--folha); font-weight: 800; font-size: 1.1rem;
+}
+.g-voltar { margin-left: -12px; }
+h1[tabindex="-1"]:focus { outline: none; }
+@media (max-width: 600px) {
+  .g-tarefas { grid-template-columns: 1fr; }
+  .g-assist-aviso { flex-direction: column; }
+  .g-passos-ajuda li { font-size: 1rem; grid-template-columns: 34px 1fr; }
+  .g-passos-ajuda li::before { width: 34px; height: 34px; }
+}
+
+/* ---------- login ---------- */
+.g-login-cartao { width: min(440px, 100%); padding: 32px 32px 24px; }
+.g-login-cartao h1 { font-size: 1.6rem; margin: 0 0 2px; }
+.g-login-escola { text-align: center; color: var(--tinta-suave); margin: 0 0 24px; font-size: .98rem; }
+.g-login-cartao input[type=text], .g-login-cartao input[type=password] { min-height: 52px; font-size: 1.08rem; }
+.g-login-ver { margin: -6px 0 6px; }
+.g-login-erro { min-height: 1.4em; margin: 4px 0 8px; color: var(--perigo); font-weight: 600; font-size: .95rem; }
+.g-login-erro:empty { margin: 0; min-height: 0; }
+.g-login-entrar { width: 100%; margin-top: 8px; }
+.g-login-ajuda { text-align: center; color: var(--tinta-suave); font-size: .9rem; margin: 14px 0 0; }
+.g-login-demo { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--linha); font-size: .9rem; }
+.g-login-demo > summary { cursor: pointer; color: var(--tinta-suave); text-align: center; min-height: 32px; list-style: none; }
+.g-login-demo > summary::-webkit-details-marker { display: none; }
+.g-login-demo > div { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
+.g-login-demo button {
+  font: inherit; font-size: .88rem; cursor: pointer; min-height: 36px; padding: 4px 12px; border-radius: 99px;
+  border: 1px solid var(--linha-forte); background: var(--folha); color: var(--tinta-2);
+}
+.g-login-demo button:hover { border-color: var(--verde); color: var(--verde-escuro); }
+@media (max-width: 600px) { .g-login-cartao { padding: 26px 20px 20px; } }
+
+/* ---------- minha conta ---------- */
+.g-conta { display: grid; grid-template-columns: minmax(0, 480px) minmax(0, 420px); gap: 16px; align-items: start; }
+.g-conta .card + .card { margin-top: 0; }
+.g-conta h2 { font-size: 1.25rem; }
+.g-conta-ajuda p { color: var(--tinta-2); }
+@media (max-width: 900px) { .g-conta { grid-template-columns: 1fr; } }
+
+/* questão que já está na prova: verde claro (diferente do botão "Pôr na prova") */
+.btn.g-na-prova { background: var(--verde-suave); border-color: var(--verde); color: var(--verde-escuro); }
+.btn.g-na-prova:hover { background: var(--folha); }

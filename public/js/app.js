@@ -1,37 +1,40 @@
 // Ponto de entrada: login, layout, roteamento e painel inicial.
 import { api } from './api.js';
 import { esc, $, toast, erro } from './ui.js';
-import { estado, carregarBootstrap, pode, badge, nomeDisciplina, nomeUsuario, montagem } from './estado.js';
-import { guarda, ir } from './nav.js';
+import { estado, carregarBootstrap, pode, badge, nomeDisciplina, nomeUsuario, montagem, TIPOS_PROVA } from './estado.js';
+import { guarda, ir, transferencia } from './nav.js';
 import { icone } from './icones.js';
 import { carregarBncc } from './bncc.js';
 import { telaBanco } from './telas/banco.js';
 import { telaQuestaoForm } from './telas/questao-form.js';
+import { telaImportarQuestoes } from './telas/questoes-importar.js';
 import { telaProvas, telaProvaDetalhe } from './telas/provas.js';
 import { telaProvaNova, telaProvaEditor } from './telas/prova-montar.js';
 import { telaRevisao } from './telas/revisao.js';
 import { telaImpressao, telaFilaImpressao } from './telas/impressao.js';
 import { telaUsuarios, telaConfig } from './telas/admin.js';
-import { telaTutorial, bannerTutorial, ligarBannerTutorial } from './telas/tutorial.js';
+import { telaTutorial } from './telas/tutorial.js';
+import { assistente } from './assistente.js';
 
 const app = document.getElementById('app');
 
 const ROTAS = [
-  { re: /^\/$/, tela: telaPainel, titulo: 'Painel' },
+  { re: /^\/$/, tela: telaPainel, titulo: 'Início' },
   { re: /^\/banco$/, tela: telaBanco, titulo: 'Banco de questões' },
-  { re: /^\/questoes\/nova$/, tela: telaQuestaoForm, perm: 'questoes.criar', titulo: 'Cadastrar questão' },
+  { re: /^\/questoes\/nova$/, tela: telaQuestaoForm, perm: 'questoes.criar', titulo: 'Escrever questão' },
+  { re: /^\/questoes\/importar$/, tela: telaImportarQuestoes, perm: 'questoes.criar', titulo: 'Enviar questões' },
   { re: /^\/questoes\/([\w-]+)\/editar$/, tela: telaQuestaoForm, titulo: 'Editar questão' },
   { re: /^\/provas$/, tela: telaProvas, titulo: 'Provas' },
   { re: /^\/provas\/nova$/, tela: telaProvaNova, perm: 'provas.criar', titulo: 'Nova prova' },
   { re: /^\/provas\/montar$/, tela: telaProvaEditor, perm: 'provas.criar', titulo: 'Prova em montagem' },
   { re: /^\/provas\/([\w-]+)$/, tela: telaProvaDetalhe, titulo: 'Prova' },
   { re: /^\/imprimir\/([\w-]+)$/, tela: telaImpressao, semLayout: true, titulo: 'Impressão' },
-  { re: /^\/revisao$/, tela: telaRevisao, titulo: 'Revisão pedagógica' },
-  { re: /^\/impressao$/, tela: telaFilaImpressao, perm: 'provas.imprimir', titulo: 'Fila de impressão' },
+  { re: /^\/revisao$/, tela: telaRevisao, titulo: 'Revisar' },
+  { re: /^\/impressao$/, tela: telaFilaImpressao, perm: 'provas.imprimir', titulo: 'Imprimir provas' },
   { re: /^\/usuarios$/, tela: telaUsuarios, perm: 'usuarios.gerenciar', titulo: 'Usuários' },
   { re: /^\/config$/, tela: telaConfig, titulo: 'Configurações' },
   { re: /^\/conta$/, tela: telaConta, titulo: 'Minha conta' },
-  { re: /^\/tutorial$/, tela: telaTutorial, titulo: 'Tutorial' },
+  { re: /^\/tutorial$/, tela: telaTutorial, titulo: 'Ajuda' },
 ];
 
 function lerHash() {
@@ -63,12 +66,13 @@ async function rotear() {
   if (rota.semLayout) {
     app.innerHTML = '<div id="conteudo"></div>';
     alvo = $('#conteudo');
+    assistente.mudouTela(caminho);
   } else {
     if (!$('.shell')) montarLayout();
     alvo = $('#conteudo');
     marcarMenu(caminho, query);
     fecharMenu();
-    atualizarAjuda(caminho);
+    assistente.mudouTela(caminho);
   }
   alvo.innerHTML = '<div class="carregando">Carregando…</div>';
   window.scrollTo(0, 0);
@@ -90,61 +94,78 @@ async function rotear() {
 // ---------------------------------------------------------------------------
 const LOGO_PEI = '<img src="/img/logo-pei.png" alt="PEI — Programa de Educação Integral">';
 
+// Menu curto: só o que cada perfil usa no dia a dia, na ordem de uso.
 function itensMenu() {
   const temProvas = pode('provas.criar') || pode('provas.ver_todas') || pode('provas.revisar') || pode('provas.imprimir');
-  return [
-    { grupo: 'Início' },
-    { href: '#/', rotulo: 'Painel' },
-    { href: '#/tutorial', rotulo: 'Tutorial', id: 'tutorial' },
-    { grupo: 'Questões' },
-    { href: '#/banco', rotulo: 'Banco de questões' },
-    pode('questoes.criar') && { href: '#/questoes/nova', rotulo: 'Cadastrar questão' },
-    pode('questoes.criar') && { href: '#/banco?escopo=minhas', rotulo: 'Minhas questões', id: 'minhas' },
-    temProvas && { grupo: 'Provas' },
-    pode('provas.criar') && { href: '#/provas/nova', rotulo: 'Nova prova' },
-    pode('provas.criar') && { href: '#/provas/montar', rotulo: 'Prova em montagem', id: 'montar' },
-    temProvas && { href: '#/provas', rotulo: pode('provas.ver_todas') ? 'Provas da escola' : 'Minhas provas' },
-    (pode('questoes.revisar') || pode('provas.revisar')) && { href: '#/revisao', rotulo: 'Revisão pedagógica', id: 'revisao' },
-    pode('provas.imprimir') && { href: '#/impressao', rotulo: 'Fila de impressão', id: 'impressao' },
-    (pode('usuarios.gerenciar') || pode('config.gerenciar') || pode('dados.backup')) && { grupo: 'Administração' },
-    pode('usuarios.gerenciar') && { href: '#/usuarios', rotulo: 'Usuários' },
-    (pode('config.gerenciar') || pode('dados.backup')) && { href: '#/config', rotulo: 'Configurações' },
-  ].filter(Boolean);
+  const itens = {
+    inicio: { href: '#/', rotulo: 'Início', icone: 'casa' },
+    enviar: pode('questoes.criar') && { href: '#/questoes/importar', rotulo: 'Enviar questões', icone: 'documento', grupo: 'banco' },
+    minhas: pode('questoes.criar') && { href: '#/banco?escopo=minhas', rotulo: 'Minhas questões', icone: 'lapis', id: 'minhas', grupo: 'banco' },
+    banco: { href: '#/banco', rotulo: 'Banco de questões', icone: 'camadas', grupo: 'banco' },
+    nova: pode('provas.criar') && { href: '#/provas/nova', rotulo: 'Gerar prova', icone: 'mais', grupo: 'gerador' },
+    montar: pode('provas.criar') && { href: '#/provas/montar', rotulo: 'Prova em montagem', icone: 'lista', id: 'montar', soComItens: true, grupo: 'gerador' },
+    provas: temProvas && { href: '#/provas', rotulo: pode('provas.ver_todas') ? 'Provas da escola' : 'Minhas provas', icone: 'entrada', grupo: 'gerador' },
+    revisar: (pode('questoes.revisar') || pode('provas.revisar')) && { href: '#/revisao', rotulo: 'Revisar', icone: 'checkCirculo', id: 'revisao' },
+    imprimir: pode('provas.imprimir') && { href: '#/impressao', rotulo: 'Imprimir', icone: 'impressora', id: 'impressao' },
+    usuarios: pode('usuarios.gerenciar') && { href: '#/usuarios', rotulo: 'Usuários', icone: 'usuarios' },
+    config: (pode('config.gerenciar') || pode('dados.backup')) && { href: '#/config', rotulo: 'Configurações', icone: 'escola' },
+    ajuda: { href: '#/tutorial', rotulo: 'Ajuda', icone: 'ajuda' },
+  };
+  const ordem = {
+    professor: ['inicio', 'enviar', 'minhas', 'banco', 'nova', 'montar', 'provas', 'revisar', 'imprimir', 'usuarios', 'config', 'ajuda'],
+    supervisao: ['inicio', 'revisar', 'banco', 'enviar', 'minhas', 'nova', 'montar', 'provas', 'imprimir', 'usuarios', 'config', 'ajuda'],
+    // a direção cria pouco: cadastro de questões e montagem de provas ficam acessíveis pelo banco
+    direcao: ['inicio', 'imprimir', 'revisar', 'banco', 'provas', 'usuarios', 'config', 'ajuda'],
+  }[estado.eu.perfil] || Object.keys(itens);
+  return ordem.map((k) => itens[k]).filter(Boolean);
+}
+
+// insere o nome da área (Banco de questões / Gerador) antes de cada grupo de itens do menu
+const AREAS = { banco: 'Banco de questões', gerador: 'Gerador de provas' };
+function comAreas(itens) {
+  const r = [];
+  let ultimo = null;
+  for (const i of itens) {
+    if ((i.grupo || null) !== ultimo) { r.push({ area: i.grupo ? AREAS[i.grupo] : 'Mais' }); ultimo = i.grupo || null; }
+    r.push(i);
+  }
+  return r[0] && r[0].area === 'Mais' ? r.slice(1) : r;
 }
 
 function montarLayout() {
   const eu = estado.eu;
   app.innerHTML = `
   <div class="shell">
-    <header class="topo-movel">
-      <button class="topo-btn" id="abrir-menu" aria-label="Abrir menu" aria-controls="menu-lateral" aria-expanded="false">${icone('menu', { tamanho: '22' })}</button>
-      <a href="#/" class="topo-marca"><img src="/img/favicon-pei.png" alt=""><span>Banco de Questões</span></a>
-      <a href="#/tutorial" class="topo-btn" id="topo-ajuda" aria-label="Ajuda desta tela" title="Ajuda desta tela">${icone('ajuda', { tamanho: '22' })}</a>
+    <header class="topo">
+      <div class="topo-linha">
+        <button class="btn btn-fantasma btn-icone topo-abrir-menu" id="abrir-menu" aria-label="Abrir menu" aria-controls="menu-lateral" aria-expanded="false">${icone('menu', { tamanho: '24' })}</button>
+        <a href="#/" class="topo-marca">${LOGO_PEI}<span><strong>Banco de Questões</strong><small>${esc(estado.escola.nome || '')}</small></span></a>
+        <div class="topo-direita">
+          <button class="btn topo-assist" id="topo-assistente" aria-label="Abrir o assistente">${icone('ajuda')}<span>Assistente</span></button>
+          <details class="menu-mais topo-usuario">
+            <summary class="btn btn-fantasma" aria-label="Menu da conta"><span class="avatar" aria-hidden="true">${esc(String(eu.nome || '?').trim().charAt(0).toUpperCase())}</span><span class="nome">${esc(String(eu.nome || '').split(' ')[0])}</span></summary>
+            <div><a class="btn" href="#/conta">Minha conta</a><button class="btn" id="sair">Sair</button></div>
+          </details>
+        </div>
+      </div>
+      <nav class="lateral" id="menu-lateral" aria-label="Menu principal">
+        <button class="fechar-menu" id="fechar-menu" aria-label="Fechar menu">${icone('fechar')}</button>
+        ${comAreas(itensMenu()).map((i) => i.area ? `<span class="menu-area">${i.area}</span>` : `<a href="${i.href}" ${i.id ? `data-id="${i.id}"` : ''} ${i.soComItens ? 'class="oculto" data-so-com-itens' : ''}>${icone(i.icone)}<span>${i.rotulo}</span><span class="contador oculto"></span></a>`).join('')}
+      </nav>
     </header>
     <div class="fundo-menu" id="fundo-menu"></div>
-    <nav class="lateral" id="menu-lateral" aria-label="Menu principal">
-      <button class="fechar-menu" id="fechar-menu" aria-label="Fechar menu">${icone('fechar')}</button>
-      <div class="marca"><div class="marca-logo">${LOGO_PEI}</div><strong>Banco de Questões</strong><span>${esc(estado.escola.nome || '')}</span></div>
-      ${itensMenu().map((i) => i.grupo ? `<div class="grupo">${i.grupo}</div>` : `<a href="${i.href}" ${i.id ? `data-id="${i.id}"` : ''}><span>${i.rotulo}</span><span class="contador oculto"></span></a>`).join('')}
-      <div class="rodape-lateral">
-        <div>${esc(eu.nome)}</div>
-        <div class="perfil">${esc(estado.perfis[eu.perfil])}</div>
-        <div class="tamanho-texto" role="group" aria-label="Tamanho do texto">Texto:
-          ${TAMANHOS.map(([v, r, d]) => `<button data-tamanho="${v}" title="${d}" aria-label="${d}">${r}</button>`).join('')}</div>
-        <div class="links"><a href="#/conta">Minha conta</a><button id="sair">Sair</button></div>
-      </div>
-    </nav>
     <main class="principal">
-      <a class="link-ajuda" id="link-ajuda" href="#/tutorial">${icone('ajuda')} Ajuda desta tela</a>
       <div id="conteudo"></div>
     </main>
   </div>`;
+  // fecha o menu da conta ao clicar em outro lugar
+  document.addEventListener('click', (e) => { const m = $('.topo-usuario'); if (m && m.open && !m.contains(e.target)) m.open = false; });
   $('#sair').onclick = sair;
   $('#abrir-menu').onclick = abrirMenu;
   $('#fechar-menu').onclick = fecharMenu;
   $('#fundo-menu').onclick = fecharMenu;
-  document.querySelectorAll('[data-tamanho]').forEach((b) => (b.onclick = () => aplicarTamanho(b.dataset.tamanho, true)));
-  aplicarTamanho(lerTamanho());
+  $('#topo-assistente').onclick = () => assistente.abrir();
+  assistente.montar();
 }
 
 // ---------- menu lateral no celular ----------
@@ -164,43 +185,6 @@ function fecharMenu() {
 }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharMenu(); });
 
-// ---------- tamanho do texto (acessibilidade) ----------
-const TAMANHOS = [['100', 'A', 'Texto normal'], ['112.5', 'A+', 'Texto grande'], ['125', 'A++', 'Texto maior']];
-function lerTamanho() {
-  try { return localStorage.getItem('tamanho-texto') || '100'; } catch { return '100'; }
-}
-function aplicarTamanho(v, salvar) {
-  if (!TAMANHOS.some(([x]) => x === v)) v = '100';
-  document.documentElement.style.fontSize = v + '%';
-  document.querySelectorAll('[data-tamanho]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.tamanho === v)));
-  if (salvar) { try { localStorage.setItem('tamanho-texto', v); } catch { /* ignore */ } }
-}
-aplicarTamanho(lerTamanho());
-
-// ---------- ajuda contextual: cada tela aponta para o passo certo do tutorial ----------
-const AJUDA = [
-  [/^\/$/, { professor: 'p-painel', supervisao: 's-fila', direcao: 'd-escola' }],
-  [/^\/banco/, { professor: 'p-manual', supervisao: 's-banco', direcao: 'p-manual' }],
-  [/^\/questoes\//, 'p-questao'],
-  [/^\/provas\/nova$/, 'p-auto'],
-  [/^\/provas\/montar$/, 'p-ajustar'],
-  [/^\/provas/, { professor: 'p-ajustar', supervisao: 's-provas', direcao: 'd-imprimir' }],
-  [/^\/revisao/, 's-questoes'],
-  [/^\/impressao/, 'd-imprimir'],
-  [/^\/usuarios/, 'd-usuarios'],
-  [/^\/config/, 'd-escola'],
-];
-function atualizarAjuda(caminho) {
-  const achado = AJUDA.find(([re]) => re.test(caminho));
-  let passo = achado ? achado[1] : null;
-  if (passo && typeof passo === 'object') passo = passo[estado.eu.perfil] || Object.values(passo)[0];
-  const href = '#/tutorial' + (passo ? '?passo=' + passo : '');
-  const link = $('#link-ajuda');
-  link.href = href;
-  link.classList.toggle('oculto', caminho === '/tutorial');
-  $('#topo-ajuda').href = href;
-}
-
 function marcarMenu(caminho, query) {
   const atual = '#' + caminho + (query.escopo ? '?escopo=' + query.escopo : '');
   document.querySelectorAll('.lateral a[href]').forEach((a) => a.classList.toggle('ativo', a.getAttribute('href') === atual));
@@ -211,6 +195,9 @@ function definirContador(id, n) {
   if (!el) return;
   el.textContent = n;
   el.classList.toggle('oculto', !n);
+  // "Prova em montagem" só aparece no menu quando há uma prova sendo montada
+  const link = el.closest('a');
+  if (link.hasAttribute('data-so-com-itens')) link.classList.toggle('oculto', !n);
 }
 
 async function atualizarContadores() {
@@ -224,40 +211,68 @@ async function atualizarContadores() {
   } catch { /* contadores são opcionais */ }
 }
 window.addEventListener('montagem-mudou', () => definirContador('montar', montagem.ler().itens.length));
+// depois de uma ação (aprovar, devolver, mandar...) os números do menu se atualizam
+let esperaContadores;
+window.addEventListener('aviso', (e) => { if (e.detail.tipo === 'ok') { clearTimeout(esperaContadores); esperaContadores = setTimeout(atualizarContadores, 300); } });
 
 // ---------------------------------------------------------------------------
 // Login
 // ---------------------------------------------------------------------------
 function telaLogin() {
+  assistente.desmontar();
+  // o nome da escola só é conhecido depois de entrar; antes disso, mostra o programa
+  const escola = (estado.escola && estado.escola.nome) || 'Programa de Educação Integral';
   app.innerHTML = `
-  <div class="login">
-    <form id="form-login" class="login-cartao">
+  <div class="login g-login">
+    <form id="form-login" class="login-cartao g-login-cartao" novalidate>
       <div class="login-logo">${LOGO_PEI}</div>
       <h1>Banco de Questões</h1>
-      <label class="campo"><span>Usuário</span><input type="text" name="login" autocomplete="username" required autofocus></label>
+      <p class="g-login-escola">${esc(escola)}</p>
+      <label class="campo"><span>Usuário</span><input type="text" name="login" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
       <label class="campo"><span>Senha</span><input type="password" name="senha" autocomplete="current-password" required></label>
-      <button class="btn btn-primario" style="width:100%">Entrar</button>
-      <div class="demo">
-        <span>Demonstração:</span>
-        <button type="button" data-u="direcao">direcao</button>
-        <button type="button" data-u="supervisao">supervisao</button>
-        <button type="button" data-u="professor">professor</button>
-        <button type="button" data-u="ana">ana</button>
-      </div>
+      <label class="check g-login-ver"><input type="checkbox" id="ver-senha"> Mostrar a senha</label>
+      <p class="g-login-erro" id="login-erro" role="alert"></p>
+      <button class="btn btn-caneta btn-grande g-login-entrar">Entrar</button>
+      <p class="g-login-ajuda">Esqueceu a senha? Peça para a direção da escola.</p>
+      <details class="g-login-demo">
+        <summary>Contas de demonstração</summary>
+        <div>
+          <button type="button" data-u="professor">Professor(a)</button>
+          <button type="button" data-u="ana">Ana (professora)</button>
+          <button type="button" data-u="supervisao">Coordenação</button>
+          <button type="button" data-u="direcao">Direção</button>
+        </div>
+      </details>
     </form>
   </div>`;
   const f = $('#form-login');
+  const msg = $('#login-erro');
   f.querySelectorAll('[data-u]').forEach((b) => (b.onclick = () => {
     f.login.value = b.dataset.u;
     f.senha.value = b.dataset.u + '123';
+    msg.textContent = '';
+    f.querySelector('.g-login-entrar').focus();
   }));
+  $('#ver-senha').onchange = (e) => { f.senha.type = e.target.checked ? 'text' : 'password'; };
   f.onsubmit = async (e) => {
     e.preventDefault();
+    msg.textContent = '';
+    if (!f.login.value.trim() || !f.senha.value) {
+      msg.textContent = 'Escreva o seu usuário e a sua senha.';
+      (f.login.value.trim() ? f.senha : f.login).focus();
+      return;
+    }
+    const botao = f.querySelector('.g-login-entrar');
+    botao.disabled = true;
+    botao.textContent = 'Entrando…';
     try {
-      await api.post('/login', { login: f.login.value, senha: f.senha.value });
+      await api.post('/login', { login: f.login.value.trim(), senha: f.senha.value });
       await iniciar();
     } catch (er) {
-      erro(er);
+      msg.textContent = er && er.message ? er.message : 'Não foi possível entrar.';
+      botao.disabled = false;
+      botao.textContent = 'Entrar';
+      f.senha.focus();
     }
   };
 }
@@ -282,79 +297,132 @@ async function telaPainel(el) {
   const [r, ps] = await Promise.all([api.get('/resumo'), api.get('/provas')]);
   const eu = estado.eu;
   const minhasP = ps.filter((p) => p.autorId === eu.id);
+  const m = montagem.ler();
+  const primeiroNome = String(eu.nome || '').split(' ')[0];
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
-  const stat = (num, rot, href, destaque) => `<a class="stat ${destaque && num ? 'destaque' : ''}" href="${href}"><div class="num">${num}</div><div class="rot">${rot}</div></a>`;
-  const stats = [stat(r.questoesAprovadas, 'questões aprovadas no banco', '#/banco')];
-  if (pode('questoes.criar')) stats.push(stat(r.minhasQuestoes, 'questões cadastradas por mim', '#/banco?escopo=minhas'));
-  if (pode('questoes.criar')) stats.push(stat(r.minhasDevolvidas, 'questões devolvidas para ajuste', '#/banco?escopo=minhas', true));
-  if (pode('questoes.revisar')) stats.push(stat(r.questoesEmRevisao, 'questões aguardando revisão', '#/revisao', true));
-  if (pode('provas.revisar')) stats.push(stat(r.provasEmRevisao, 'provas aguardando revisão', '#/revisao', true));
-  if (pode('provas.imprimir')) stats.push(stat(r.filaImpressao, 'provas na fila de impressão', '#/impressao', true));
+  // grandes botões "o que você quer fazer?" — cada perfil vê só os seus
+  const botao = (href, ic, titulo, texto, numero) => `
+    <a class="acao-grande" href="${href}">
+      <span class="acao-ico">${icone(ic, { tamanho: 28 })}</span>
+      <span class="acao-txt"><strong>${titulo}</strong><span>${texto}</span></span>
+      ${numero ? `<span class="acao-num">${numero}</span>` : ''}
+    </a>`;
+  const acoes = []; // direção: atalhos; demais: área "Banco de questões"
+  const gerador = []; // área "Gerador de provas"
+  let revisarHtml = '';
+  if (eu.perfil === 'direcao') {
+    if (pode('provas.imprimir')) acoes.push(botao('#/impressao', 'impressora', 'Imprimir provas', r.filaImpressao ? plural(r.filaImpressao, 'prova esperando', 'provas esperando') : 'Nenhuma prova esperando', r.filaImpressao));
+    if (pode('provas.ver_todas')) acoes.push(botao('#/provas', 'entrada', 'Provas da escola', 'Ver todas as provas'));
+    if (pode('usuarios.gerenciar')) acoes.push(botao('#/usuarios', 'usuarios', 'Usuários', 'Professores e senhas'));
+    if (pode('config.gerenciar')) acoes.push(botao('#/config', 'escola', 'Configurações', 'Escola, cabeçalho, séries'));
+  } else {
+    const revisar = r.questoesEmRevisao + r.provasEmRevisao;
+    if (pode('questoes.revisar') || pode('provas.revisar')) revisarHtml = `<div class="acoes-grandes painel-revisar">${botao('#/revisao', 'checkCirculo', 'Revisar', revisar ? plural(revisar, 'item esperando', 'itens esperando') : 'Nada esperando revisão', revisar)}</div>`;
+    if (pode('questoes.criar')) acoes.push(botao('#/banco?escopo=minhas', 'lapis', 'Minhas questões', r.minhasDevolvidas ? plural(r.minhasDevolvidas, 'precisa de ajuste', 'precisam de ajuste') : plural(r.minhasQuestoes, 'questão', 'questões'), r.minhasDevolvidas));
+    acoes.push(botao('#/banco', 'camadas', 'Ver o banco de questões', 'As questões aprovadas da escola'));
+    if (pode('provas.criar')) gerador.push(m.itens.length
+      ? botao('#/provas/montar', 'lista', 'Continuar a prova', plural(m.itens.length, 'questão escolhida', 'questões escolhidas'))
+      : botao('#/provas/nova', 'mais', 'Gerar prova', 'O sistema sorteia do banco ou você escolhe'));
+    if (pode('provas.criar') || pode('provas.ver_todas')) gerador.push(botao('#/provas', 'entrada', pode('provas.ver_todas') ? 'Provas da escola' : 'Minhas provas', 'Ver, imprimir e acompanhar'));
+  }
+  // atalhos para os outros tipos (simulado, reforço…): todos usam o mesmo banco de questões
+  const outrosTipos = pode('provas.criar') && !m.itens.length ? TIPOS_PROVA.filter((t) => t !== 'Prova') : [];
+  const soltarHtml = pode('questoes.criar') ? `
+      <label class="imp-soltar painel-enviar" id="painel-soltar">
+        <input type="file" accept=".docx,.txt" multiple hidden>
+        ${icone('documento', { tamanho: 32 })}
+        <strong>Enviar questões</strong>
+        <span>Solte aqui o arquivo do Word com as questões ou clique para escolher.</span>
+      </label>` : '';
 
-  const recentes = (pode('provas.ver_todas') ? ps : minhasP).slice().sort((a, b) => b.atualizadoEm.localeCompare(a.atualizadoEm)).slice(0, 6);
-  const porDisc = r.porDisciplina;
-  const maxDisc = Math.max(1, ...Object.values(porDisc));
-
-  const atalhos = [
-    pode('questoes.criar') && '<a class="btn btn-caneta" href="#/questoes/nova">' + icone('mais') + ' Cadastrar questão</a>',
-    pode('provas.criar') && '<a class="btn btn-primario" href="#/provas/nova">' + icone('mais') + ' Nova prova</a>',
-    pode('provas.imprimir') && r.filaImpressao && '<a class="btn" href="#/impressao">Ver fila de impressão</a>',
-  ].filter(Boolean).join('');
+  const recentes = (eu.perfil === 'professor' ? minhasP : ps).slice().sort((a, b) => b.atualizadoEm.localeCompare(a.atualizadoEm)).slice(0, 3);
 
   el.innerHTML = `
-    <div class="cabecalho-pagina">
-      <div><h1>Painel</h1></div>
-      <div class="acoes">${atalhos}</div>
-    </div>
-    ${bannerTutorial()}
-    <div class="stats">${stats.join('')}</div>
-    <div class="grade" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;align-items:start">
-      <div class="card">
-        <h3>Provas recentes</h3>
-        ${recentes.length ? `<table class="tabela"><tbody>${recentes.map((p) => `
-          <tr><td><a href="#/provas/${p.id}" class="titulo-linha">${esc(p.titulo)}</a><br><small>${esc(nomeDisciplina(p.disciplinaId))} · ${esc(p.serie)} · ${esc(nomeUsuario(p.autorId))}</small></td><td style="text-align:right">${badge(p.status)}</td></tr>`).join('')}</tbody></table>`
-        : '<p class="suave">Nenhuma prova ainda.</p>'}
-      </div>
-      <div class="card">
-        <h3>Questões aprovadas por disciplina</h3>
-        ${Object.keys(porDisc).length ? Object.entries(porDisc).sort((a, b) => b[1] - a[1]).map(([id, n]) => `
-          <div style="margin:8px 0">
-            <div class="flex entre"><span>${esc(nomeDisciplina(id))}</span><strong>${n}</strong></div>
-            <div style="height:6px;background:var(--papel-2);border-radius:4px"><div style="height:6px;width:${(n / maxDisc) * 100}%;background:var(--verde);border-radius:4px"></div></div>
-          </div>`).join('') : '<p class="suave">O banco ainda está vazio.</p>'}
-      </div>
-    </div>`;
-  ligarBannerTutorial(el);
+    <div class="cabecalho-pagina"><div><h1>Olá, ${esc(primeiroNome)}</h1><p class="suave">O que você quer fazer?</p></div></div>
+    ${eu.perfil === 'direcao' ? `<div class="acoes-grandes">${acoes.join('')}</div>` : `
+      ${revisarHtml}
+      <section class="painel-area" aria-labelledby="area-banco">
+        <h2 id="area-banco" class="painel-area-titulo">${icone('camadas')} Banco de questões</h2>
+        <p class="suave">Aqui ficam guardadas as questões. A coordenação aprova antes de entrarem nas provas.</p>
+        ${soltarHtml}
+        <div class="acoes-grandes">${acoes.join('')}</div>
+      </section>
+      ${gerador.length ? `
+      <section class="painel-area" aria-labelledby="area-gerador">
+        <h2 id="area-gerador" class="painel-area-titulo">${icone('mais')} Gerador de provas</h2>
+        <p class="suave">Provas, simulados, reforço e listas montados com as questões aprovadas do banco.</p>
+        <div class="acoes-grandes">${gerador.join('')}</div>
+        ${outrosTipos.length ? `<div class="painel-tipos"><span class="suave">Gerar também:</span>${outrosTipos.map((t) => `<a class="btn" href="#/provas/nova?tipo=${encodeURIComponent(t)}">${esc(t)}</a>`).join('')}</div>` : ''}
+      </section>` : ''}`}
+    ${recentes.length ? `
+      <div class="card painel-recentes">
+        <div class="flex entre"><h3 style="margin:0">${eu.perfil === 'professor' ? 'Suas últimas provas' : 'Últimas provas'}</h3><a href="#/provas" class="suave">Ver todas</a></div>
+        <ul class="lista-simples">${recentes.map((p) => `
+          <li><a href="#/provas/${p.id}">${esc(p.titulo)}</a><small>${esc(nomeDisciplina(p.disciplinaId))} · ${esc(p.serie)}</small>${badge(p.status)}</li>`).join('')}</ul>
+      </div>` : ''}`;
+  const soltar = $('#painel-soltar', el);
+  if (soltar) {
+    const enviar = (files) => { if (files && files.length) { transferencia.arquivos = [...files]; ir('/questoes/importar'); } };
+    soltar.querySelector('input').onchange = (e) => enviar(e.target.files);
+    soltar.addEventListener('dragover', (e) => { e.preventDefault(); soltar.classList.add('sobre'); });
+    soltar.addEventListener('dragleave', () => soltar.classList.remove('sobre'));
+    soltar.addEventListener('drop', (e) => { e.preventDefault(); soltar.classList.remove('sobre'); enviar(e.dataTransfer.files); });
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Minha conta
 // ---------------------------------------------------------------------------
 async function telaConta(el) {
+  const eu = estado.eu;
+  const perfil = { professor: 'Professor(a)', supervisao: 'Coordenação', direcao: 'Direção' }[eu.perfil] || (estado.perfis || {})[eu.perfil] || '';
   el.innerHTML = `
-    <div class="cabecalho-pagina"><div><h1>Minha conta</h1></div></div>
-    <div class="card" style="max-width:460px">
-      <h3>Trocar senha</h3>
-      <form id="f-senha">
-        <label class="campo"><span>Senha atual</span><input type="password" name="atual" required autocomplete="current-password"></label>
-        <label class="campo"><span>Nova senha</span><input type="password" name="nova" required minlength="6" autocomplete="new-password"></label>
-        <label class="campo"><span>Repita a nova senha</span><input type="password" name="nova2" required autocomplete="new-password"></label>
-        <button class="btn btn-primario">Salvar nova senha</button>
-      </form>
-    </div>
-    <div class="card" style="max-width:460px">
-      <h3>Suas permissões</h3>
-      <ul>${estado.eu.permissoes.map((p) => `<li>${esc(estado.catalogoPermissoes[p])}</li>`).join('')}</ul>
+    <div class="cabecalho-pagina"><div><h1>Minha conta</h1><p>${esc(eu.nome)}${perfil ? ' · ' + esc(perfil) : ''} · usuário <b>${esc(eu.login || '')}</b></p></div></div>
+    <div class="g-conta">
+      <div class="card" id="cartao-senha">
+        <h2>Trocar a senha</h2>
+        <form id="f-senha">
+          <label class="campo"><span>Senha de agora</span><input type="password" name="atual" required autocomplete="current-password"></label>
+          <label class="campo"><span>Nova senha</span><input type="password" name="nova" required minlength="6" autocomplete="new-password">
+            <small>Pelo menos 6 letras ou números.</small></label>
+          <label class="campo"><span>Repita a nova senha</span><input type="password" name="nova2" required autocomplete="new-password"></label>
+          <label class="check g-login-ver"><input type="checkbox" id="ver-senhas"> Mostrar as senhas</label>
+          <p class="g-login-erro" id="senha-erro" role="alert"></p>
+          <button class="btn btn-caneta btn-grande" id="salvar-senha">Salvar a nova senha</button>
+        </form>
+      </div>
+      <div class="card g-conta-ajuda">
+        <h2>Precisa de ajuda?</h2>
+        <p>O assistente explica cada tela, mostra onde clicar, lê em voz alta e deixa a letra maior.</p>
+        <div class="flex">
+          <button type="button" class="btn btn-primario" id="abrir-assistente">${icone('ajuda')} Abrir o assistente</button>
+          <a class="btn" href="#/tutorial">Ver a ajuda</a>
+        </div>
+        <details class="mais-opcoes mt">
+          <summary>O que eu posso fazer no sistema</summary>
+          <ul class="mt">${eu.permissoes.map((p) => `<li>${esc(estado.catalogoPermissoes[p])}</li>`).join('')}</ul>
+        </details>
+      </div>
     </div>`;
-  const f = $('#f-senha');
+  $('#abrir-assistente', el).onclick = () => assistente.abrir();
+  const f = $('#f-senha', el);
+  const msg = $('#senha-erro', el);
+  $('#ver-senhas', el).onchange = (e) => ['atual', 'nova', 'nova2'].forEach((n) => (f[n].type = e.target.checked ? 'text' : 'password'));
   f.onsubmit = async (e) => {
     e.preventDefault();
-    if (f.nova.value !== f.nova2.value) return toast('As senhas não conferem.', 'erro');
+    msg.textContent = '';
+    if (f.nova.value !== f.nova2.value) { msg.textContent = 'A nova senha e a repetição não estão iguais.'; f.nova2.focus(); return; }
     try {
       await api.post('/minha-senha', { atual: f.atual.value, nova: f.nova.value });
-      f.reset();
-      toast('Senha alterada.', 'ok');
-    } catch (er) { erro(er); }
+      $('#cartao-senha', el).innerHTML = `
+        <div class="tela-sucesso">
+          ${icone('checkCirculo', { tamanho: 56 })}
+          <h2>Senha trocada</h2>
+          <p>Da próxima vez que entrar, use a nova senha.</p>
+          <div class="flex"><a class="btn btn-caneta btn-grande" href="#/">Voltar ao início</a></div>
+        </div>`;
+    } catch (er) { msg.textContent = er && er.message ? er.message : 'Não foi possível trocar a senha.'; }
   };
 }
 

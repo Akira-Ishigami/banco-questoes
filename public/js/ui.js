@@ -48,6 +48,7 @@ export function toast(msg, tipo = '') {
   el.className = 'toast ' + tipo;
   el.textContent = msg;
   document.getElementById('toasts').appendChild(el);
+  window.dispatchEvent(new CustomEvent('aviso', { detail: { msg, tipo } }));
   setTimeout(() => el.remove(), tipo === 'erro' ? 6000 : 3500);
 }
 export const erro = (e) => toast(e && e.message ? e.message : String(e), 'erro');

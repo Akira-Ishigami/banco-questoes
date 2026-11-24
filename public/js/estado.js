@@ -21,7 +21,7 @@ export const STATUS = { rascunho: 'Rascunho', em_revisao: 'Em revisão', aprovad
 export const DIFICULDADE = { 1: 'Fácil', 2: 'Média', 3: 'Difícil' };
 export const DIFICULDADE_PROVA = { 1: 'Fácil', 2: 'Média', 3: 'Difícil', mista: 'Mista (fáceis, médias e difíceis)' };
 export const ORIGENS = ['Autoral', 'Livro didático', 'ENEM', 'Vestibular', 'Olimpíada', 'Concurso', 'Prova Brasil/SAEB', 'Outra'];
-export const TIPOS_PROVA = ['Prova', 'Simulado', 'Recuperação', 'Lista de exercícios', 'Atividade', 'Trabalho'];
+export const TIPOS_PROVA = ['Prova', 'Simulado', 'Recuperação', 'Reforço', 'Lista de exercícios', 'Atividade', 'Trabalho'];
 
 // ---------- fonte da prova impressa (configurada pela escola) ----------
 export const FONTES_PROVA = {
@@ -48,7 +48,7 @@ export function numValor(v) {
 }
 export const rotuloPontos = (v) => {
   const n = numValor(v);
-  return n == null ? '' : `${fmtValor(n)} ${n < 2 ? 'ponto' : 'pontos'}`;
+  return n == null ? '' : `${fmtValor(n)} ${n <= 1 ? 'ponto' : 'pontos'}`;
 };
 export const somaValores = (itens) => Math.round(itens.reduce((t, it) => t + (numValor(it.valor) || 0), 0) * 100) / 100;
 
@@ -64,15 +64,13 @@ export function ultimoComentario(obj) {
 // Cartão de questão reutilizado no banco, revisão e detalhe da prova
 export function cartaoQuestao(q, { numero = '', gabarito = true, acoes = '', mostrarStatus = true, selecionada = false } = {}) {
   const meta = [
-    `<strong>${esc(q.codigo)}</strong>`,
+    // código interno só interessa a quem revisa
+    estado.eu && estado.eu.perfil !== 'professor' && q.codigo ? `<strong class="suave">${esc(q.codigo)}</strong>` : '',
     `<span class="etiqueta">${esc(nomeDisciplina(q.disciplinaId))}</span>`,
-    q.assuntoId ? `<span class="etiqueta">${esc(nomeAssunto(q.assuntoId))}</span>` : '',
     q.serie ? `<span class="etiqueta">${esc(q.serie)}</span>` : '',
-    `<span class="etiqueta">${q.tipo === 'objetiva' ? 'Objetiva' : 'Discursiva'}</span>`,
     bolinhas(q.dificuldade),
     numValor(q.valor) != null ? `<span class="etiqueta etiqueta-valor" title="Valor sugerido da questão">${rotuloPontos(q.valor)}</span>` : '',
     (q.bncc || []).map((c) => `<span class="etiqueta etiqueta-bncc" title="BNCC ${c}: ${esc(descricaoBncc(c))}">${c}</span>`).join(' '),
-    q.origem && q.origem !== 'Autoral' ? `<span class="etiqueta">${esc(q.origem)}${q.fonte ? ' · ' + esc(q.fonte) : ''}</span>` : '',
     mostrarStatus ? badge(q.status) : '',
   ].join(' ');
   const certa = q.alternativas.findIndex((a) => a.correta);
@@ -94,7 +92,7 @@ export function cartaoQuestao(q, { numero = '', gabarito = true, acoes = '', mos
     ${alternativas}
     ${gab}
     ${q.status === 'devolvida' ? ultimoComentario(q) : ''}
-    <div class="rodape-q"><small>Por ${esc(nomeUsuario(q.autorId))}</small><div class="acoes">${acoes}</div></div>
+    ${acoes || q.autorId !== (estado.eu && estado.eu.id) ? `<div class="rodape-q"><small>${q.autorId !== (estado.eu && estado.eu.id) ? 'Por ' + esc(nomeUsuario(q.autorId)) : ''}</small><div class="acoes">${acoes}</div></div>` : ''}
   </article>`;
 }
 

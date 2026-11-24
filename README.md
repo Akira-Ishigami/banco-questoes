@@ -32,14 +32,22 @@ Desenvolvido sem frameworks nem dependências externas: servidor em **Node.js** 
 
 ## Funcionalidades
 
-### Questões
+O sistema tem duas partes, separadas no menu e na tela inicial:
+
+- **Banco de questões:** guarda todas as questões da escola (enviadas por arquivo ou escritas na tela). Cada questão é cadastrada uma vez só e passa pela aprovação da coordenação.
+- **Gerador de provas:** monta **provas, simulados, recuperação, reforço, listas de exercícios, atividades e trabalhos**. Todos usam as questões aprovadas do banco: a prova não copia a questão, apenas aponta para ela (até ser aprovada, quando a versão é congelada).
+
+### Questões (banco)
 - Questões **objetivas** (2 a 6 alternativas, com a alternativa correta marcada) e **discursivas** (enunciado e número de linhas para resposta; a resposta esperada é opcional).
 - Classificação obrigatória por **disciplina, série/ano e dificuldade**; assunto, origem, fonte e **valor em pontos** opcionais.
 - **Habilidades da BNCC** (ex.: `EF69AR04`) com busca por código ou palavra-chave em um catálogo de **1.397 habilidades** da Educação Infantil e do Ensino Fundamental. Códigos do Ensino Médio (ex.: `EM13LGG101`) são aceitos por digitação. Ao colar um enunciado que já contém o código, o sistema oferece cadastrá-lo.
 - Editor com negrito, itálico, sobrescrito, subscrito, listas e **imagens** (inclusive colagem com Ctrl+V). Suporte a questões cujas alternativas estão dentro de uma imagem.
+- **Enviar questões por arquivo (forma principal de cadastro):** o professor solta o documento do Word (.docx), com a prova inteira e o gabarito, ou cola o texto; o sistema separa questões, alternativas, códigos BNCC e a resposta certa (gabarito no fim do arquivo, "Resposta: B", "(X)" ou alternativa destacada) e mostra tudo numa tela de conferência. O professor corrige o que precisar e confirma antes de salvar; as questões seguem para a revisão da supervisão.
+- **Dificuldade lida do arquivo:** "(Fácil)", "(Média)", "(Difícil)" ou "Nível: médio" na questão, ou títulos de bloco como "QUESTÕES DIFÍCEIS". O sistema só pergunta a dificuldade das questões que vierem sem nível.
 - Banco com filtros por disciplina, assunto, série, tipo, dificuldade, origem, autor, situação, **habilidade BNCC** e texto.
 
-### Provas
+### Gerador de provas
+- **O que gerar:** prova, simulado, recuperação, reforço, lista de exercícios, atividade ou trabalho (escolhido no primeiro passo de "Gerar prova"; a tela inicial tem atalhos para cada tipo).
 - **Geração automática:** sorteio entre questões aprovadas da disciplina, série e dificuldade escolhidas, com filtro opcional por assuntos e **habilidades BNCC**. A dificuldade "Mista" equilibra questões fáceis, médias e difíceis. O sorteio prioriza questões ainda não usadas em outras provas da mesma série. Cada questão pode ser trocada individualmente por outra equivalente.
 - **Montagem manual:** o banco abre filtrado para a prova e o professor seleciona as questões.
 - Organização da ordem, valor de cada questão com soma automática e verificação contra o valor total, até **4 versões embaralhadas** (A–D) e embaralhamento de alternativas.
@@ -50,15 +58,18 @@ Desenvolvido sem frameworks nem dependências externas: servidor em **Node.js** 
 - Fila de impressão para a direção, ordenada pela data de aplicação, com registro da impressão.
 
 ### Impressão
-- Folha A4 com cabeçalho da escola (logo da escola e do PEI), campos do aluno, marcação de turma quando a prova atende várias turmas e código BNCC antes de cada questão.
+- Folha A4 no modelo de cabeçalho da escola: logo do governo e da escola, linhas da instituição, programa (PEI) e quadro com Disciplina, Professor(a), Aluno(a), Turma, Data, título da avaliação, Valor/Nota, Conteúdo e instrução, com borda na página. Linhas e logos são editáveis em *Configurações › Escola e cabeçalho*.
+- Marcação de turma quando a prova atende várias turmas e código BNCC antes de cada questão.
 - **Fonte configurável** (Arial por padrão; também Times New Roman, Verdana e Public Sans) e tamanho de 11 a 14 pt.
 - **Cartão-resposta** e **gabarito do professor** no mesmo formato do cartão, com a alternativa correta preenchida.
 - Exportação em PDF pela janela de impressão do navegador ("Salvar como PDF").
 
 ### Uso e acessibilidade
+- Telas enxutas: menu curto por perfil, tela de **Início** com grandes botões ("Enviar questões", "Fazer uma prova", "Revisar", "Imprimir provas"…) e opções menos usadas recolhidas em "Mais opções".
+- **Assistente** em todas as telas: diz, em poucos passos, o que fazer na tela atual, aponta onde clicar ("Mostrar onde") e lê as instruções em voz alta. A direção pode deixá-lo sempre aberto para quem precisar de mais apoio (*Usuários › Editar*), e cada pessoa também pode ligá-lo.
+- Acessibilidade no próprio assistente: tamanho do texto (A / A+ / A++), **alto contraste** e leitura dos avisos em voz alta. Navegação por teclado e respeito à preferência de "reduzir animações".
 - Interface responsiva para computador, tablet e celular.
-- Ajuste do tamanho do texto (A / A+ / A++), navegação por teclado e respeito à preferência de "reduzir animações".
-- **Tutorial** com passo a passo por perfil, perguntas frequentes e link "Ajuda desta tela" em todas as telas.
+- **Ajuda** com passo a passo por perfil e perguntas frequentes.
 
 ---
 
@@ -136,7 +147,9 @@ A direção sempre mantém o acesso a usuários e configurações, para que o si
 
 ## Importação de questões
 
-Em *Configurações › Backup e importação › Importar questões*, o sistema aceita um arquivo JSON no formato:
+**Arquivo do Word (professores).** Em *Enviar questões* (menu Questões ou direto no Painel), o professor solta a prova em `.docx` ou cola o texto. A leitura acontece no próprio navegador; nada é salvo antes da conferência na tela. O salvamento é feito de uma vez: se alguma questão tiver problema, nenhuma é gravada e o sistema indica qual corrigir.
+
+**Arquivo JSON (direção).** Em *Configurações › Backup e importação › Importar questões*, o sistema aceita um arquivo JSON no formato:
 
 ```json
 {
@@ -201,7 +214,9 @@ public/
   fonts/                  Public Sans (hospedada localmente) e licença
   dados/bncc.json         catálogo de habilidades da BNCC
   img/                    logo e ícone do PEI
-  js/app.js               login, navegação, menu por perfil e painel
+  js/app.js               login, navegação, menu por perfil e tela de início
+  js/assistente.js        assistente de cada tela e ajustes de acessibilidade
+  js/leitor-questoes.js   leitura de questões de arquivos do Word ou texto
   js/estado.js            estado global, componentes compartilhados e prova em montagem
   js/ui.js                utilitários: modal, avisos, editor de texto, sanitização
   js/icones.js            conjunto de ícones SVG

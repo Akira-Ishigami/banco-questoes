@@ -1,0 +1,169 @@
+/* Telas: cadastro (repaginação) — Enviar questões (#/questoes/importar) e Escrever questão (#/questoes/nova, /editar) */
+
+/* uma coluna, largura de leitura (alinhada à esquerda para não ficar sob o botão do assistente) */
+.cad-tela, .cad-form { max-width: 820px; }
+.cad-passo > .card + .card { margin-top: 16px; }
+.cad-aviso { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0; }
+.cad-aviso .ico { color: var(--alerta); }
+.cad-grupo { border: 0; padding: 0; margin: 0 0 4px; min-width: 0; }
+.cad-grupo > legend { font-size: .95rem; font-weight: 650; padding: 0; margin-bottom: 8px; color: var(--tinta); }
+.cad-link-discreto { color: var(--tinta-2); font-size: .95rem; text-underline-offset: 3px; }
+
+/* ---------- Passo 1: envie o arquivo ---------- */
+.cad-tela .imp-soltar.grande { padding: 56px 20px 44px; gap: 10px; border-width: 3px; }
+.cad-tela .imp-soltar.grande strong { font-size: 1.35rem; }
+.cad-tela .imp-soltar span.btn { margin-top: 4px; }
+.cad-tela .imp-soltar.lendo strong::after { content: none; }
+.cad-tela .imp-soltar:focus-within { outline: 3px solid var(--azul); outline-offset: 3px; }
+.cad-lendo { font-size: 1rem; font-weight: 700; color: var(--verde-escuro); min-height: 1.4em; }
+.cad-links { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 16px; }
+.cad-links .imp-colar { width: 100%; }
+.cad-links .imp-colar > summary {
+  display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; font-weight: 600; color: var(--verde-escuro);
+  text-decoration: underline; text-underline-offset: 3px; list-style: none;
+}
+.cad-links .imp-colar > summary::-webkit-details-marker { display: none; }
+.cad-links .imp-colar[open] { background: var(--folha); border: 1px solid var(--linha); border-radius: var(--raio); padding: 6px 18px 18px; }
+.cad-links .cad-link-discreto { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* ---------- Passo 2: para quem são ---------- */
+.cad-escolhas-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 8px; }
+.cad-escolhas-3 .escolha { text-align: center; align-items: center; padding: 18px 12px; }
+.cad-escolhas-3 .escolha strong { font-size: 1.15rem; }
+@media (max-width: 600px) {
+  .cad-escolhas-3 { grid-template-columns: 1fr; gap: 8px; }
+  .cad-escolhas-3 .escolha { flex-direction: row; justify-content: space-between; text-align: left; padding: 14px 16px; }
+  .cad-escolhas-3 .escolha small { text-align: right; }
+}
+
+/* ---------- Passo 3: confira ---------- */
+.imp-topo-conf { margin-bottom: 16px; }
+.cad-resumo { font-size: 1.1rem; margin: 0 0 12px; }
+.cad-para { margin: 14px 0 0; padding-top: 12px; border-top: 1px dashed var(--linha-forte); color: var(--tinta-2); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.cad-para .btn { text-decoration: underline; text-underline-offset: 3px; color: var(--verde-escuro); }
+
+.cad-tela .imp-q { border-left: 5px solid var(--linha); padding: 20px 24px; scroll-margin: 140px 0 120px; }
+.cad-tela .imp-q + .imp-q { margin-top: 16px; }
+.cad-tela .imp-q.atencao { border-left-color: var(--amarelo); }
+.cad-tela .imp-q.editando { border-left-color: var(--azul); box-shadow: 0 0 0 2px var(--linha-forte), var(--sombra); }
+.cad-tela .imp-q:focus { outline: 3px solid var(--amarelo); outline-offset: 3px; }
+.cad-tela .imp-q.excluida { opacity: 1; background: var(--papel); box-shadow: none; }
+.cad-tela .imp-q-cab { justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
+.cad-num { display: flex; flex-direction: column; }
+.cad-num-n { font-family: var(--fonte-titulo); font-weight: 750; font-size: 1.15rem; }
+.cad-num small { font-size: .82rem; }
+.cad-usar { min-height: 44px; font-weight: 600; padding: 0 4px; }
+.cad-fora { margin: 0; }
+.imp-q.excluida .cad-num-n { color: var(--tinta-suave); }
+
+/* pendência em frase simples, amarela, dentro da questão */
+.cad-pend {
+  display: flex; gap: 10px; align-items: flex-start; margin-bottom: 14px; padding: 10px 14px;
+  background: var(--amarelo-suave); border-left: 4px solid var(--amarelo); border-radius: 0 10px 10px 0; font-weight: 600;
+}
+.cad-pend .ico { color: var(--alerta); flex: none; margin-top: 2px; }
+.cad-pend p { margin: 0; }
+.cad-pend p + p { margin-top: 4px; }
+.cad-tela .imp-nota { font-size: .92rem; }
+
+/* questão limpa, como na prova impressa */
+.cad-enunciado { font-size: 1.06rem; line-height: 1.6; margin-bottom: 12px; overflow-wrap: anywhere; }
+.cad-enunciado p:last-child { margin-bottom: 0; }
+.cad-enunciado img { max-width: 100%; height: auto; }
+.cad-enunciado table { border-collapse: collapse; max-width: 100%; }
+.cad-enunciado td, .cad-enunciado th { border: 1px solid var(--linha-forte); padding: 4px 8px; }
+.cad-alts { display: flex; flex-direction: column; gap: 4px; }
+.cad-alt {
+  position: relative; display: grid; grid-template-columns: 40px 1fr; gap: 12px; align-items: center;
+  min-height: 48px; padding: 4px 10px 4px 4px; border-radius: 12px; cursor: pointer; border: 2px solid transparent;
+}
+.cad-alt input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.cad-alt .letra {
+  display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%;
+  border: 2px solid var(--linha-forte); background: var(--folha); font-weight: 800; font-size: 1.05rem; color: var(--tinta-2);
+}
+.cad-alt-txt { overflow-wrap: anywhere; }
+.cad-alt:hover { background: var(--papel); }
+.cad-alt:hover .letra { border-color: var(--verde); color: var(--verde-escuro); }
+.cad-alt:has(input:focus-visible) { outline: 3px solid var(--azul); outline-offset: 1px; }
+.cad-alt.certa { background: var(--verde-suave); border-color: var(--verde); }
+.cad-alt.certa .letra { background: var(--verde); border-color: var(--verde); color: var(--folha); }
+.cad-alt.certa .cad-alt-txt { font-weight: 600; }
+.cad-dica { margin: 10px 0 0; font-size: .95rem; color: var(--tinta-2); }
+.cad-dica .ico { color: var(--verde); }
+.cad-itens { list-style: none; padding: 0; margin: 0 0 10px; }
+.cad-itens li { padding: 2px 0; }
+.cad-discursiva {
+  display: flex; align-items: center; gap: 8px; margin: 4px 0 0; padding: 12px 14px; border-radius: 10px;
+  background: var(--papel); border: 1px dashed var(--linha-forte); color: var(--tinta-2); font-weight: 600;
+}
+.cad-q-pe { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 16px; padding-top: 12px; border-top: 1px dashed var(--linha); }
+.cad-etiquetas { display: flex; flex-wrap: wrap; gap: 6px; }
+.cad-maiusc { text-transform: uppercase; }
+
+/* modo "Corrigir" */
+.cad-edicao .editor-area.pequeno { min-height: 90px; }
+.cad-edicao .imp-alts { margin-top: 0; }
+.cad-edicao .imp-linhas { max-width: 240px; }
+.cad-edicao .opcoes-botao span { min-height: 44px; }
+.cad-edicao .cad-q-pe { justify-content: flex-end; }
+
+/* rodapé com o Conferi e o Salvar */
+.cad-mais-salvar { margin-top: 20px; padding: 4px 2px; }
+.cad-mais-salvar > .btn { margin-top: 4px; }
+.cad-conferi { font-weight: 700; font-size: 1.05rem; min-height: 44px; padding: 4px 10px; border-radius: 10px; }
+.cad-conferi input { width: 24px; height: 24px; accent-color: var(--verde); }
+.cad-conferi:has(input:checked) { background: var(--verde-suave); color: var(--verde-escuro); }
+.cad-conferi.cad-chamar { outline: 3px solid var(--amarelo); outline-offset: 2px; background: var(--amarelo-suave); }
+.cad-tela #salvar[aria-disabled="true"] { opacity: .7; }
+.cad-tela .imp-sucesso h2 { font-size: 1.5rem; }
+@media (max-width: 600px) {
+  .cad-tela .imp-q { padding: 16px; }
+  .cad-tela .imp-soltar.grande { padding: 36px 16px 28px; }
+  .cad-alt { grid-template-columns: 40px 1fr; gap: 10px; }
+  .cad-q-pe > .btn { width: 100%; }
+  .cad-edicao .alt-linha, .cad-fq .alt-linha { grid-template-columns: auto 1fr auto; }
+  .cad-conferi { width: 100%; }
+}
+
+/* ---------- Escrever / corrigir questão ---------- */
+.cad-titulo { font-size: 1.2rem; margin-bottom: 16px; }
+.cad-link-arquivo { margin: -8px 0 18px; color: var(--tinta-2); }
+.cad-link-arquivo a { color: var(--verde-escuro); font-weight: 600; text-underline-offset: 3px; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
+.cad-pilulas span { min-height: 46px; padding: 8px 20px; font-size: 1rem; }
+.cad-bloco { margin-top: 18px; }
+.cad-bloco > .rotulo { margin: 0 0 10px; }
+.cad-linhas { max-width: 260px; }
+.cad-fq > .card + .card, .cad-fq > details.card { margin-top: 16px; }
+.cad-fq #fq-mais .check { align-items: flex-start; line-height: 1.4; }
+.cad-fq .alt-linha .btn-icone { min-height: 44px; min-width: 44px; }
+.cad-fq #novo-assunto { flex: none; min-width: 46px; }
+#fq-ver #previa .questao { margin-bottom: 0; }
+
+/* comentário da coordenação: bem visível no topo */
+.cad-devolvida { background: var(--folha); border: 2px solid var(--perigo); border-radius: var(--raio); box-shadow: var(--sombra); padding: 16px 20px; margin-bottom: 18px; }
+.cad-devolvida-tit { display: flex; align-items: center; gap: 8px; font-weight: 750; font-size: 1.1rem; color: var(--perigo); margin: 0 0 8px; }
+.cad-devolvida .comentario-revisao { margin: 0; background: var(--papel); border-left-width: 4px; font-size: 1.02rem; padding: 10px 14px; }
+
+/* barra de salvar: "Mais" à esquerda, botão grande à direita (uma linha só, também no celular) */
+.cad-barra .menu-mais > div { top: auto; bottom: calc(100% + 8px); left: 0; right: auto; min-width: 260px; }
+.cad-barra .menu-mais > div > .btn { white-space: normal; text-align: left; }
+.cad-barra .menu-mais > summary { white-space: nowrap; }
+@media (max-width: 600px) {
+  .cad-barra, .cad-tela #passo-2 .barra-acao { flex-wrap: nowrap; padding: 10px 12px; gap: 8px; }
+  .cad-tela #passo-2 .barra-acao .acoes { width: auto; flex: 1 1 auto; min-width: 0; }
+  .cad-tela #passo-2 .barra-acao .acoes .btn { width: 100%; padding: 12px 16px; }
+  .cad-tela #passo-2 .barra-acao > .btn { flex: none; width: auto; }
+  .cad-barra .acoes { width: auto; flex: 1 1 auto; min-width: 0; }
+  .cad-barra .acoes .btn { width: 100%; white-space: normal; line-height: 1.25; padding: 10px 14px; }
+  .cad-barra .menu-mais > div { min-width: min(280px, calc(100vw - 40px)); }
+  .cad-pilulas { gap: 6px; }
+  .cad-pilulas span { padding: 8px 14px; }
+}
+.tela-sucesso .btn .ico { color: inherit; }
+@media (max-width: 600px) {
+  .cad-tela .imp-pe { padding: 8px 12px; gap: 6px; }
+  .cad-tela .imp-pe .cad-conferi { font-size: 1rem; padding: 2px 6px; }
+  .cad-tela .imp-pe .btn-grande { min-height: 48px; padding: 10px 16px; }
+}
+.cad-barra .menu-mais { order: -1; }

@@ -1,7 +1,7 @@
 // Dados iniciais criados na primeira execução (data/db.json ainda não existe).
 'use strict';
 
-module.exports = function criarSeed({ uid, agora, hashSenha, PERMISSOES_PADRAO }) {
+module.exports = function criarSeed({ uid, agora, hashSenha, PERMISSOES_PADRAO, CABECALHO_PADRAO }) {
   const disciplinas = [
     'Língua Portuguesa', 'Matemática', 'Ciências', 'História', 'Geografia', 'Língua Inglesa', 'Arte',
     'Educação Física', 'Física', 'Química', 'Biologia', 'Filosofia', 'Sociologia',
@@ -39,6 +39,7 @@ module.exports = function criarSeed({ uid, agora, hashSenha, PERMISSOES_PADRAO }
   const supervisao = usuario('Supervisão (demo)', 'supervisao', 'supervisao123', 'supervisao');
   const professor = usuario('Professor(a) demo', 'professor', 'professor123', 'professor', [D('Matemática'), D('Língua Portuguesa')]);
   const ana = usuario('Ana Souza (demo)', 'ana', 'ana123', 'professor', [D('Ciências'), D('Biologia'), D('Química')]);
+  ana.assistente = true; // demonstração: professora que usa o assistente em todas as telas
 
   let seq = 0;
   const hist = (u, acao, comentario = '') => ({ data: agora(), usuarioId: u.id, usuarioNome: u.nome, acao, comentario });
@@ -239,8 +240,8 @@ module.exports = function criarSeed({ uid, agora, hashSenha, PERMISSOES_PADRAO }
     seq: { questao: seq, prova: provas.length },
     config: {
       escola: {
-        nome: 'Escola Municipal Exemplo', endereco: 'Rua da Escola, 100 — Centro', cidade: 'Sua Cidade — UF',
-        telefone: '', rodape: 'Boa prova!', logo: '', mostrarLogoPei: true, fonteProva: 'arial',
+        nome: 'EEEFM Deputado Genival Nunes da Costa', endereco: '', cidade: 'Rondônia',
+        telefone: '', rodape: 'Boa prova!', mostrarLogoPei: true, fonteProva: 'arial', ...CABECALHO_PADRAO,
       },
       series,
       turmas: ['A', 'B', 'C', 'D', 'E', 'Única'],
