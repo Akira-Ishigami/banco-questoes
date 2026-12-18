@@ -184,7 +184,11 @@ Sem configuração, os dados ficam em `data/db.json`. Para guardar no Supabase:
 2. Copie `.env.example` para `.env` e preencha `SUPABASE_URL`, `SUPABASE_SECRET_KEY` e `SESSION_SECRET`. O `.env` nunca vai para o GitHub.
 3. Inicie o servidor. Na primeira vez, se a tabela estiver vazia, os dados de `data/db.json` são enviados automaticamente.
 
-**Vercel:** o projeto já tem `vercel.json` e `api/index.js`. Em *Settings → Environment Variables*, cole o conteúdo do `.env` (sem `PORT`). Na Vercel os dados precisam estar no Supabase.
+**Vercel:** o projeto já tem `vercel.json` e `api/index.js`. Em *Settings → Environment Variables*, cole o conteúdo do `.env` (sem `PORT`). Na Vercel os dados precisam estar no Supabase. A função roda em São Paulo (`gru1`), perto do banco.
+
+**Como os dados são gravados no Supabase:** pelas funções `bq_carregar`, `bq_gravar`, `bq_versao` e `bq_manter_ativo` (criadas pelo mesmo SQL; rode o arquivo de novo após atualizar o sistema). A gravação é tudo ou nada e recusa alterações cruzadas: se duas pessoas salvarem a mesma coisa ao mesmo tempo, uma recebe o aviso para recarregar e refazer — nada é perdido. Não há limite de 1000 linhas.
+
+**Manter o banco ativo:** o plano grátis do Supabase pausa projetos parados. Na Vercel, um agendamento diário (`crons` no `vercel.json`) chama `/api/manter-ativo`; defina `CRON_SECRET` nas variáveis da Vercel para que só ela possa chamar. No servidor local, se passar 24 horas sem uso, o próprio servidor envia o sinal.
 
 ## Backup
 

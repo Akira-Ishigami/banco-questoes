@@ -10,6 +10,7 @@ const os = require('os');
 // configurações locais em .env (porta, Supabase); na Vercel elas vêm do painel do projeto
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch { /* sem .env: usa o arquivo data/db.json */ }
 const { criarArmazenamento } = require('./armazenamento.js');
+let ultimaAtividade = Date.now(); // último contato com o banco (para o "manter ativo" do servidor local)
 
 const PORT = Number(process.env.PORT) || 3000;
 const DATA_DIR = path.join(__dirname, 'data');
@@ -437,6 +438,24 @@ rota('POST', '/api/login', 'publico', (ctx) => {
   ctx.setCookie(cookieSessao(ctx.req, u));
   return { ok: true };
 });
+// Mantém o banco do Supabase ativo (o plano grátis pausa projetos parados).
+// Na Vercel, um agendamento (vercel.json → crons) chama esta rota 1x por dia.
+let ultimoPing = 0;
+rota('GET', '/api/manter-ativo', 'publico', async (ctx) => {
+  const segredo = process.env.CRON_SECRET;
+  if (segredo) {
+    const recebido = String(ctx.req.headers.authorization || '');
+    const esperado = 'Bearer ' + segredo;
+    if (recebido.length !== esperado.length || !crypto.timingSafeEqual(Buffer.from(recebido), Buffer.from(esperado))) falha(401, 'Não autorizado.');
+  } else if (Date.now() - ultimoPing < 60e3) {
+    return { ok: true, repetido: true }; // sem segredo configurado: no máximo 1 ping por minuto
+  }
+  ultimoPing = Date.now();
+  const r = await armazem.manterAtivo();
+  ultimaAtividade = Date.now();
+  return { ok: true, armazenamento: armazem.tipo, em: (r && r.em) || new Date().toISOString() };
+});
+
 rota('POST', '/api/logout', 'publico', (ctx) => {
   ctx.setCookie('sid=; HttpOnly; Path=/; Max-Age=0');
   return { ok: true };
@@ -1016,6 +1035,14 @@ function decodificar(texto) {
   }
 }
 
+// fila de atendimento: cada pedido espera o anterior terminar de ler/alterar/gravar os dados
+let trava = Promise.resolve();
+function umDeCadaVez(fn) {
+  const vez = trava.then(fn, fn);
+  trava = vez.then(() => {}, () => {});
+  return vez;
+}
+
 async function tratarApi(req, res, url) {
   const r = rotas.find((x) => x.metodo === req.method && x.re.test(url.pathname));
   if (!r) return enviarJson(res, 404, { erro: 'Rota não encontrada.' });
@@ -1029,20 +1056,10 @@ async function tratarApi(req, res, url) {
   };
   const m = url.pathname.match(r.re);
   try {
-    const novo = await armazem.sincronizar();
-    if (novo) {
-      db = novo;
-      migrar();
-    }
     r.chaves.forEach((k, i) => {
       ctx.params[k] = decodificar(m[i + 1]);
       if (ctx.params[k] == null) falha(400, 'Endereço inválido.');
     });
-    if (r.acesso !== 'publico') {
-      ctx.user = usuarioDaRequisicao(req);
-      if (!ctx.user) falha(401, 'Sessão expirada. Entre novamente.');
-      if (r.acesso !== 'logado' && !pode(ctx.user, r.acesso)) falha(403, 'Seu perfil não tem permissão para esta ação.');
-    }
     if (['POST', 'PUT', 'DELETE'].includes(req.method)) {
       // pedidos vindos de outra página/site não passam (proteção contra CSRF)
       const origem = req.headers.origin;
@@ -1054,17 +1071,36 @@ async function tratarApi(req, res, url) {
       } else if (origem === 'null') falha(403, 'Pedido de outra origem recusado.');
       if (req.method !== 'DELETE' && !/^application\/json\b/i.test(req.headers['content-type'] || '')) falha(415, 'Envie os dados em JSON.');
     }
+    // só recebe arquivos/dados de quem está logado
+    if (r.acesso !== 'publico' && !usuarioDaRequisicao(req)) falha(401, 'Sessão expirada. Entre novamente.');
     ctx.body = ['POST', 'PUT'].includes(req.method) ? await lerCorpo(req) : {};
-    const resultado = await r.fn(ctx);
-    if (alterado) {
-      alterado = false;
-      try {
-        await armazem.salvar(db);
-      } catch (e) {
-        console.error('  Erro ao gravar:', e.message);
-        falha(503, 'Não foi possível salvar agora (falha no banco de dados). Tente de novo em instantes.');
+    // ler o banco → executar → gravar acontece um pedido de cada vez neste servidor;
+    // entre servidores diferentes (Vercel), a função bq_gravar do banco recusa gravações cruzadas
+    const resultado = await umDeCadaVez(async () => {
+      const novo = await armazem.sincronizar();
+      ultimaAtividade = Date.now();
+      if (novo) {
+        db = novo;
+        migrar();
       }
-    }
+      if (r.acesso !== 'publico') {
+        ctx.user = usuarioDaRequisicao(req);
+        if (!ctx.user) falha(401, 'Sessão expirada. Entre novamente.');
+        if (r.acesso !== 'logado' && !pode(ctx.user, r.acesso)) falha(403, 'Seu perfil não tem permissão para esta ação.');
+      }
+      const saida = await r.fn(ctx);
+      if (alterado) {
+        alterado = false;
+        try {
+          await armazem.salvar(db);
+        } catch (e) {
+          if (e.conflito) falha(409, 'Outra pessoa salvou uma alteração nisso ao mesmo tempo. Nada foi perdido: recarregue a página (F5) e faça de novo.');
+          console.error('  Erro ao gravar:', e.message);
+          falha(503, 'Não foi possível salvar agora (falha no banco de dados). Tente de novo em instantes.');
+        }
+      }
+      return saida;
+    });
     enviarJson(res, 200, resultado, headers);
   } catch (e) {
     if (!(e instanceof HttpError)) console.error(e);
@@ -1134,7 +1170,16 @@ async function atender(req, res) {
 }
 module.exports = atender; // usado pela Vercel (api/index.js)
 
-if (require.main === module) pronto.then(() => http.createServer(atender).listen(PORT, () => {
+if (require.main === module) pronto.then(() => {
+  if (armazem.tipo === 'supabase') {
+    setInterval(() => {
+      if (Date.now() - ultimaAtividade < 24 * 3600e3) return;
+      armazem.manterAtivo()
+        .then(() => { ultimaAtividade = Date.now(); console.log('  [manter ativo] 24h sem uso: ping enviado ao Supabase.'); })
+        .catch((e) => console.error('  [manter ativo] falhou:', e.message));
+    }, 3600e3).unref();
+  }
+}).then(() => http.createServer(atender).listen(PORT, () => {
     const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address);
     console.log('\n  Banco de Questões rodando! Dados em: ' + armazem.descricao);
     console.log(`  Neste computador:   http://localhost:${PORT}`);

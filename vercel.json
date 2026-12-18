@@ -1,7 +1,11 @@
 {
+  "regions": ["gru1"],
   "functions": {
     "api/index.js": { "includeFiles": "public/**" }
   },
+  "crons": [
+    { "path": "/api/manter-ativo", "schedule": "0 10 * * *" }
+  ],
   "rewrites": [
     { "source": "/api/:rota*", "destination": "/api/index?__rota=:rota*" }
   ],

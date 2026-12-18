@@ -7,11 +7,9 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
 
 const TABELA = 'bq_dados';
 const LISTAS = { usuarios: 'usuario', questoes: 'questao', provas: 'prova' }; // listas de objetos com id
-const LOTE_MAX = 4 * 1024 * 1024; // ~4 MB por envio (questões podem ter imagens)
 
 function criarArmazenamento({ arquivo, supabaseUrl, chaveSecreta }) {
   if (supabaseUrl && chaveSecreta) return supabase(supabaseUrl.replace(/\/+$/, ''), chaveSecreta);
@@ -37,6 +35,7 @@ function local(arquivo) {
       fs.renameSync(tmp, arquivo);
     },
     async sincronizar() { return null; },
+    async manterAtivo() { return { ok: true, local: true }; },
     async guardarCopia(db, nome) {
       fs.writeFileSync(path.join(path.dirname(arquivo), nome + '.json'), JSON.stringify(db)); // nome já vem com data
     },
@@ -44,29 +43,49 @@ function local(arquivo) {
 }
 
 // ---------------------------------------------------------------------------
-// Supabase (API REST do PostgREST, só com fetch — sem dependências)
+// Supabase (API REST do PostgREST, só com fetch — sem dependências).
+// Lê e grava pelas funções bq_* do banco (supabase/banco-questoes.sql):
+//  - bq_carregar: tudo de uma vez (sem o limite de 1000 linhas da API);
+//  - bq_gravar: tudo ou nada, uma gravação por vez, recusando se outra pessoa alterou a mesma linha;
+//  - bq_versao: número que sobe a cada gravação (para saber se outro servidor gravou).
 // ---------------------------------------------------------------------------
-function supabase(base, chave) {
-  const cache = new Map(); // "tipo|id" -> { json, ordem }
-  let versao = null; // última versão conhecida (meta/versao)
-  let fila = Promise.resolve(); // gravações e sincronizações uma de cada vez
+class ErroConflito extends Error {
+  constructor(msg) {
+    super(msg);
+    this.conflito = true;
+  }
+}
 
-  async function rest(metodo, consulta, corpo, extras = {}) {
-    const res = await fetch(`${base}/rest/v1/${TABELA}${consulta}`, {
-      method: metodo,
-      headers: { apikey: chave, Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json', ...extras },
-      body: corpo === undefined ? undefined : JSON.stringify(corpo),
-    });
+function supabase(base, chave) {
+  const cache = new Map(); // "tipo|id" -> { json, ordem, em }
+  let versao = null; // última versão conhecida; null = recarregar tudo no próximo pedido
+  let fila = Promise.resolve(); // gravações e sincronizações uma de cada vez (neste servidor)
+
+  async function chamar(caminho, corpo, extras = {}) {
+    let res;
+    try {
+      res = await fetch(`${base}/rest/v1/${caminho}`, {
+        method: 'POST',
+        headers: { apikey: chave, Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json', ...extras },
+        body: JSON.stringify(corpo || {}),
+      });
+    } catch (e) {
+      throw new Error('Supabase fora do ar ou sem internet: ' + e.message);
+    }
     const texto = await res.text();
     if (!res.ok) {
       let msg = texto;
       try { msg = JSON.parse(texto).message || texto; } catch { /* texto puro */ }
-      if (res.status === 404 && /bq_dados/.test(msg)) msg = 'A tabela bq_dados não existe no Supabase. Rode o arquivo supabase/banco-questoes.sql no SQL Editor.';
+      if (/bq_conflito/.test(msg)) throw new ErroConflito(msg.replace(/^bq_conflito:\s*/, ''));
+      if (res.status === 404 && /bq_|function|table/i.test(msg)) msg = 'Banco desatualizado: rode o arquivo supabase/banco-questoes.sql no SQL Editor do Supabase. (' + msg + ')';
       throw new Error(`Supabase (${res.status}): ${msg}`);
     }
     return texto ? JSON.parse(texto) : null;
   }
-  const emFila = (fn) => (fila = fila.then(fn, fn));
+  const rpc = (nome, args) => chamar('rpc/' + nome, args);
+  const emFila = (fn) => (fila = fila.then(() => fn(), () => fn()));
+  const chaveDe = (l) => l.tipo + '|' + l.id;
+  const ehDado = (tipo) => tipo === 'chave' || Object.values(LISTAS).includes(tipo);
 
   // db -> linhas
   function linhasDe(db) {
@@ -80,82 +99,51 @@ function supabase(base, chave) {
   // linhas -> db (listas na ordem em que foram criadas)
   function montar(linhas) {
     const db = { usuarios: [], questoes: [], provas: [] };
-    const ordenadas = [...linhas].sort((a, b) => Number(a.ordem) - Number(b.ordem));
     const nomeLista = Object.fromEntries(Object.entries(LISTAS).map(([k, t]) => [t, k]));
-    for (const l of ordenadas) {
-      if (l.tipo === 'meta') continue;
+    for (const l of [...linhas].sort((a, b) => Number(a.ordem) - Number(b.ordem))) {
       if (nomeLista[l.tipo]) db[nomeLista[l.tipo]].push(l.valor);
       else if (l.tipo === 'chave') db[l.id] = l.valor;
     }
     return db;
   }
-  function lembrar(linhas) {
-    cache.clear();
-    for (const l of linhas) if (l.tipo === 'chave' || Object.values(LISTAS).includes(l.tipo)) cache.set(l.tipo + '|' + l.id, { json: JSON.stringify(l.valor), ordem: Number(l.ordem) });
-  }
 
   async function lerTudo() {
-    const linhas = await rest('GET', '?select=tipo,id,valor,ordem&tipo=neq.copia&order=ordem.asc&limit=100000');
-    const meta = linhas.find((l) => l.tipo === 'meta' && l.id === 'versao');
-    versao = meta ? meta.valor.v : null;
-    lembrar(linhas);
-    return linhas.filter((l) => l.tipo !== 'meta').length ? montar(linhas) : null;
-  }
-
-  async function enviar(linhas) {
-    // em lotes, para não passar do limite de tamanho do pedido
-    let lote = [];
-    let tamanho = 0;
-    const despachar = async () => {
-      if (!lote.length) return;
-      await rest('POST', '?on_conflict=tipo,id', lote, { Prefer: 'resolution=merge-duplicates,return=minimal' });
-      lote = [];
-      tamanho = 0;
-    };
-    for (const l of linhas) {
-      const t = JSON.stringify(l).length;
-      if (tamanho + t > LOTE_MAX) await despachar();
-      lote.push(l);
-      tamanho += t;
-    }
-    await despachar();
+    const [linhas, v] = await Promise.all([rpc('bq_carregar'), rpc('bq_versao')]);
+    cache.clear();
+    const dados = linhas.filter((l) => ehDado(l.tipo));
+    dados.forEach((l) => cache.set(chaveDe(l), { json: JSON.stringify(l.valor), ordem: Number(l.ordem), em: l.em }));
+    // a versão é lida junto; se alguém gravou entre as duas leituras, recarrega de novo no próximo pedido
+    const vCarregada = (linhas.find((l) => l.tipo === 'meta' && l.id === 'versao') || { valor: {} }).valor.n;
+    versao = Number(vCarregada) === Number(v) ? Number(v) : null;
+    return dados.length ? montar(dados) : null;
   }
 
   async function gravar(db) {
-    const agora = new Date().toISOString();
     let proxima = Date.now() * 1000;
-    const atuais = linhasDe(db);
     const vistas = new Set();
     const mudadas = [];
-    for (const l of atuais) {
-      const k = l.tipo + '|' + l.id;
+    for (const l of linhasDe(db)) {
+      const k = chaveDe(l);
       vistas.add(k);
       const json = JSON.stringify(l.valor);
       const antes = cache.get(k);
       if (antes && antes.json === json) continue;
-      const ordem = antes ? antes.ordem : proxima++;
-      mudadas.push({ ...l, ordem, atualizado_em: agora, _json: json });
+      mudadas.push({ tipo: l.tipo, id: l.id, valor: l.valor, ordem: antes ? antes.ordem : proxima++, em: antes ? antes.em : null, _json: json });
     }
-    const removidas = [...cache.keys()].filter((k) => !vistas.has(k));
+    const removidas = [...cache.entries()].filter(([k]) => !vistas.has(k)).map(([k, c]) => {
+      const [tipo, ...id] = k.split('|');
+      return { tipo, id: id.join('|'), em: c.em };
+    });
     if (!mudadas.length && !removidas.length) return;
+    const antes = versao;
     try {
-      await enviar(mudadas.map(({ _json, ...l }) => l));
-      // remove o que saiu (agrupado por tipo)
-      const porTipo = {};
-      removidas.forEach((k) => { const [t, ...id] = k.split('|'); (porTipo[t] = porTipo[t] || []).push(id.join('|')); });
-      for (const [t, ids] of Object.entries(porTipo)) {
-        for (let i = 0; i < ids.length; i += 100) {
-          const lista = ids.slice(i, i + 100).map((x) => `"${x.replace(/"/g, '')}"`).join(',');
-          await rest('DELETE', `?tipo=eq.${encodeURIComponent(t)}&id=in.(${encodeURIComponent(lista)})`, undefined, { Prefer: 'return=minimal' });
-        }
-      }
-      const v = crypto.randomBytes(8).toString('hex');
-      await rest('POST', '?on_conflict=tipo,id', [{ tipo: 'meta', id: 'versao', valor: { v }, ordem: 0, atualizado_em: agora }], { Prefer: 'resolution=merge-duplicates,return=minimal' });
-      versao = v;
-      mudadas.forEach((l) => cache.set(l.tipo + '|' + l.id, { json: l._json, ordem: l.ordem }));
-      removidas.forEach((k) => cache.delete(k));
+      const r = await rpc('bq_gravar', { mudancas: mudadas.map(({ _json, ...l }) => l), remover: removidas });
+      mudadas.forEach((l) => cache.set(chaveDe(l), { json: l._json, ordem: l.ordem, em: r.em }));
+      removidas.forEach((l) => cache.delete(chaveDe(l)));
+      // versão subiu exatamente 1: ninguém mais gravou desde a nossa última leitura
+      versao = antes != null && Number(r.n) === antes + 1 ? Number(r.n) : null;
     } catch (e) {
-      versao = null; // na próxima requisição recarrega tudo do Supabase (o que ficou de fato gravado)
+      versao = null; // no próximo pedido recarrega tudo do Supabase (o que de fato ficou gravado)
       throw e;
     }
   }
@@ -167,15 +155,14 @@ function supabase(base, chave) {
     salvar: (db) => emFila(() => gravar(db)),
     // devolve um db novo se outro servidor gravou desde a última vez; senão null
     sincronizar: () => emFila(async () => {
-      const meta = await rest('GET', '?select=valor&tipo=eq.meta&id=eq.versao');
-      const v = meta[0] ? meta[0].valor.v : null;
-      if (versao && v === versao) return null;
+      if (versao != null && Number(await rpc('bq_versao')) === versao) return null;
       return lerTudo();
     }),
+    manterAtivo: () => rpc('bq_manter_ativo'),
     async guardarCopia(db, nome) {
-      await emFila(() => rest('POST', '?on_conflict=tipo,id', [{ tipo: 'copia', id: nome.replace(/-\d+$/, ''), valor: db, ordem: 0, atualizado_em: new Date().toISOString() }], { Prefer: 'resolution=merge-duplicates,return=minimal' }));
+      await emFila(() => chamar(`${TABELA}?on_conflict=tipo,id`, [{ tipo: 'copia', id: nome.replace(/-\d+$/, ''), valor: db, ordem: 0, atualizado_em: new Date().toISOString() }], { Prefer: 'resolution=merge-duplicates,return=minimal' }));
     },
   };
 }
 
-module.exports = { criarArmazenamento };
+module.exports = { criarArmazenamento, ErroConflito };
