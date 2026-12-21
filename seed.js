@@ -35,6 +35,26 @@ module.exports = function criarSeed({ uid, agora, hashSenha, PERMISSOES_PADRAO, 
   const usuario = (nome, login, senha, perfil, discs = []) => ({
     id: uid('u'), nome, login, perfil, disciplinas: discs, ativo: true, criadoEm: agora(), ...hashSenha(senha),
   });
+  const configEscola = () => ({
+    escola: {
+      nome: 'EEEFM Deputado Genival Nunes da Costa', endereco: '', cidade: 'Rondônia',
+      telefone: '', rodape: 'Boa prova!', mostrarLogoPei: true, fonteProva: 'arial', ...CABECALHO_PADRAO,
+    },
+    series,
+    turmas: ['A', 'B', 'C', 'D', 'E', 'Única'],
+    disciplinas,
+    assuntos,
+    permissoes: JSON.parse(JSON.stringify(PERMISSOES_PADRAO)),
+  });
+
+  // Instalação nova (padrão): só a configuração da escola e uma conta da Direção com senha aleatória.
+  // Contas e questões de demonstração só com DADOS_EXEMPLO=1 (usado nos testes automáticos).
+  if (process.env.DADOS_EXEMPLO !== '1') {
+    const senha = require('crypto').randomBytes(9).toString('base64url');
+    console.log(`\n  Conta inicial da Direção — login: direcao   senha: ${senha}`);
+    console.log('  Anote a senha, entre no sistema, troque-a em "Minha conta" e cadastre os usuários da escola.\n');
+    return { versao: 1, seq: { questao: 0, prova: 0 }, config: configEscola(), usuarios: [usuario('Direção', 'direcao', senha, 'direcao')], questoes: [], provas: [] };
+  }
   const direcao = usuario('Direção (demo)', 'direcao', 'direcao123', 'direcao');
   const supervisao = usuario('Supervisão (demo)', 'supervisao', 'supervisao123', 'supervisao');
   const professor = usuario('Professor(a) demo', 'professor', 'professor123', 'professor', [D('Matemática'), D('Língua Portuguesa')]);
@@ -238,17 +258,7 @@ module.exports = function criarSeed({ uid, agora, hashSenha, PERMISSOES_PADRAO, 
   return {
     versao: 1,
     seq: { questao: seq, prova: provas.length },
-    config: {
-      escola: {
-        nome: 'EEEFM Deputado Genival Nunes da Costa', endereco: '', cidade: 'Rondônia',
-        telefone: '', rodape: 'Boa prova!', mostrarLogoPei: true, fonteProva: 'arial', ...CABECALHO_PADRAO,
-      },
-      series,
-      turmas: ['A', 'B', 'C', 'D', 'E', 'Única'],
-      disciplinas,
-      assuntos,
-      permissoes: JSON.parse(JSON.stringify(PERMISSOES_PADRAO)),
-    },
+    config: configEscola(),
     usuarios: [direcao, supervisao, professor, ana],
     questoes,
     provas,

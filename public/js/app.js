@@ -263,25 +263,10 @@ function telaLogin() {
       <p class="g-login-erro" id="login-erro" role="alert"></p>
       <button class="btn btn-caneta btn-grande g-login-entrar">Entrar</button>
       <p class="g-login-ajuda">Esqueceu a senha? Peça para a direção da escola.</p>
-      <details class="g-login-demo">
-        <summary>Contas de demonstração</summary>
-        <div>
-          <button type="button" data-u="professor">Professor(a)</button>
-          <button type="button" data-u="ana">Ana (professora)</button>
-          <button type="button" data-u="supervisao">Coordenação</button>
-          <button type="button" data-u="direcao">Direção</button>
-        </div>
-      </details>
     </form>
   </div>`;
   const f = $('#form-login');
   const msg = $('#login-erro');
-  f.querySelectorAll('[data-u]').forEach((b) => (b.onclick = () => {
-    f.login.value = b.dataset.u;
-    f.senha.value = b.dataset.u + '123';
-    msg.textContent = '';
-    f.querySelector('.g-login-entrar').focus();
-  }));
   $('#ver-senha').onchange = (e) => { f.senha.type = e.target.checked ? 'text' : 'password'; };
   f.onsubmit = async (e) => {
     e.preventDefault();

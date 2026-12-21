@@ -201,15 +201,9 @@ h1[tabindex="-1"]:focus { outline: none; }
 .g-login-erro:empty { margin: 0; min-height: 0; }
 .g-login-entrar { width: 100%; margin-top: 8px; }
 .g-login-ajuda { text-align: center; color: var(--tinta-suave); font-size: .9rem; margin: 14px 0 0; }
-.g-login-demo { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--linha); font-size: .9rem; }
-.g-login-demo > summary { cursor: pointer; color: var(--tinta-suave); text-align: center; min-height: 32px; list-style: none; }
-.g-login-demo > summary::-webkit-details-marker { display: none; }
-.g-login-demo > div { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
-.g-login-demo button {
   font: inherit; font-size: .88rem; cursor: pointer; min-height: 36px; padding: 4px 12px; border-radius: 99px;
   border: 1px solid var(--linha-forte); background: var(--folha); color: var(--tinta-2);
 }
-.g-login-demo button:hover { border-color: var(--verde); color: var(--verde-escuro); }
 @media (max-width: 600px) { .g-login-cartao { padding: 26px 20px 20px; } }
 
 /* ---------- minha conta ---------- */

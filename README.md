@@ -111,18 +111,9 @@ Para usar outra porta: `PORT=8080 npm start` (PowerShell: `$env:PORT=8080; npm s
 
 ## Primeiro acesso
 
-Na primeira execução o sistema cria o banco com contas e dados de demonstração:
+Na primeira execução (banco vazio) o sistema cria só a configuração da escola e **uma conta da Direção** (login `direcao`) com uma **senha aleatória mostrada uma única vez no terminal**. Entre com ela, troque a senha em *Minha conta* e cadastre os usuários da escola em *Usuários*.
 
-| Perfil | Usuário | Senha |
-|---|---|---|
-| Direção | `direcao` | `direcao123` |
-| Supervisão / Coordenação | `supervisao` | `supervisao123` |
-| Professor(a) | `professor` | `professor123` |
-| Professora (Ciências, Biologia, Química) | `ana` | `ana123` |
-
-> **Importante:** antes do uso real, cadastre os usuários da escola e **desative ou troque a senha das contas de demonstração** em *Usuários*.
-
-**Dados de exemplo:** 103 questões em 11 disciplinas (do 6º ano ao ensino médio), 80 delas com habilidade BNCC, e 6 provas em todas as etapas do fluxo. Há questões suficientes para testar o sorteio em Língua Portuguesa (6º ano), Ciências (8º), História (9º) e Matemática (7º e 8º). Para incluir os exemplos em um banco já em uso, importe `importacao/questoes_exemplo.json`.
+**Dados de demonstração (só para testes):** com `DADOS_EXEMPLO=1` o banco novo vem com contas demo e 103 questões de exemplo. Nunca use isso no banco da escola.
 
 Recomenda-se configurar, nesta ordem: **Configurações › Escola e cabeçalho** (nome, logo, fonte das provas), **Séries e turmas**, **Disciplinas e assuntos** e **Usuários**.
 
