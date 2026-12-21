@@ -826,7 +826,8 @@ function dadosUsuario(b, existente) {
     assistente: !!b.assistente,
   };
   if (!u.nome || !u.login) falha(400, 'Nome e login são obrigatórios.');
-  if (!/^[a-z0-9._-]+$/.test(u.login)) falha(400, 'Login: use apenas letras minúsculas, números, ponto, hífen ou _.');
+  // login pode ser um nome (ex.: maria.souza) ou um e-mail (ex.: maria@escola.com)
+  if (!/^[a-z0-9._-]+$/.test(u.login) && !/^[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(u.login)) falha(400, 'Login: use um nome (letras minúsculas, números, ponto, hífen ou _) ou um e-mail.');
   if (db.usuarios.some((x) => x.login === u.login && x !== existente)) falha(400, 'Este login já está em uso.');
   if (b.senha && String(b.senha).length < 6) falha(400, 'A senha precisa ter pelo menos 6 caracteres.');
   return u;
