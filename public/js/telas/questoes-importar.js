@@ -31,8 +31,19 @@ function pendencias(it) {
 }
 
 // lê um arquivo e devolve { questoes, cabecalho, textoGabarito }
-async function lerUmArquivo(f) {
-  if (/\.txt$/i.test(f.name)) return separarQuestoes(linhasDeTexto(await f.text()));
+// .txt: UTF-8; se não for (Bloco de Notas antigo salva em "ANSI"), lê como Windows-1252 para não estragar os acentos
+async function textoDoArquivo(f) {
+  const bytes = await f.arrayBuffer();
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '');
+  } catch {
+    return new TextDecoder('windows-1252').decode(bytes);
+  }
+}
+
+export async function lerUmArquivo(f) {
+  if (f.size > 40 * 1024 * 1024) throw new Error(`${f.name}: arquivo muito grande (mais de 40 MB). Diminua as imagens ou divida em partes.`);
+  if (/\.txt$/i.test(f.name)) return separarQuestoes(linhasDeTexto(await textoDoArquivo(f)));
   if (/\.pdf$/i.test(f.name)) throw new Error(`${f.name}: PDF ainda não é lido direto. Abra o PDF, copie o texto e use "Cole o texto".`);
   if (/\.doc$/i.test(f.name)) throw new Error(`${f.name}: arquivo .doc antigo. Abra no Word e use "Salvar como" > Documento do Word (.docx).`);
   if (!/\.docx$/i.test(f.name)) throw new Error(`${f.name}: envie um arquivo do Word (.docx).`);
@@ -136,7 +147,10 @@ export async function telaImportarQuestoes(el) {
     const pista = pistas[0];
     if (!base.disciplinaId && pista.disciplina) {
       const alvo = normalizar(pista.disciplina);
-      const d = disciplinasAtivas().find((x) => { const n = normalizar(x.nome); return n === alvo || alvo.startsWith(n) || n.startsWith(alvo); });
+      // "Português" = "Língua Portuguesa", "Inglês" = "Língua Inglesa", "Artes" = "Arte", "Ed. Física" = "Educação Física"
+      const curto = (s) => s.replace(/^lingua\s+/, '').replace(/^ed(ucacao)?\.?\s+/, 'ed ').slice(0, 5);
+      const d = disciplinasAtivas().find((x) => { const n = normalizar(x.nome); return n === alvo || alvo.startsWith(n) || n.startsWith(alvo); })
+        || disciplinasAtivas().find((x) => { const n = normalizar(x.nome); return alvo.length >= 4 && curto(n) === curto(alvo); });
       if (d) base.disciplinaId = d.id;
     }
     if (!base.disciplinaId && estado.eu.disciplinas.length === 1) base.disciplinaId = estado.eu.disciplinas[0];

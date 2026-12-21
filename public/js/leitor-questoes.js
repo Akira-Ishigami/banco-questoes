@@ -133,6 +133,65 @@ function numeroFormatado(n, fmt) {
   return String(n);
 }
 
+// Símbolos inseridos pelo menu "Símbolo" do Word (<w:sym w:font="Symbol" w:char="F070"/>)
+const SIMBOLO = {
+  a: 'α', b: 'β', g: 'γ', d: 'δ', e: 'ε', q: 'θ', l: 'λ', m: 'μ', p: 'π', r: 'ρ', s: 'σ', t: 'τ', f: 'φ', w: 'ω',
+  D: 'Δ', G: 'Γ', L: 'Λ', P: 'Π', S: 'Σ', W: 'Ω', F: 'Φ',
+  '\xb1': '±', '\xb4': '×', '\xb8': '÷', '\xb3': '≥', '\xa3': '≤', '\xb9': '≠', '\xbb': '≈', '\xd6': '√', '\xa5': '∞', '\xb0': '°', '\xae': '→', '\xde': '⇒',
+};
+function simbolo(el) {
+  const fonte = String(atr(el, 'font') || '').toLowerCase();
+  const cod = parseInt(atr(el, 'char') || '', 16);
+  if (!Number.isFinite(cod)) return '';
+  const c = cod & 0xff; // F0xx -> xx
+  if (/wingdings/.test(fonte)) return { 0xfc: '✓', 0xfe: '✓', 0xfb: '✗', 0xfd: '✗', 0xa8: '☐', 0x6f: '☐', 0x78: '☒' }[c] || '';
+  if (/symbol/.test(fonte)) return SIMBOLO[String.fromCharCode(c)] || '';
+  return cod >= 0xf000 ? '' : String.fromCharCode(cod);
+}
+
+// Fórmulas do editor de equações (OMML) -> texto com expoente/índice: x², H₂O, (a+b)/2, √(x)
+function matematica(el, f = {}) {
+  const out = [];
+  const txt = (t, fmt = f) => t && out.push({ t, m: [], f: { ...fmt } });
+  const parte = (nome, fmt = f) => { const e = filho(el, nome); return e ? matematica(e, fmt) : []; };
+  const texto = (segs) => segs.map((s) => s.t).join('');
+  const agrupar = (segs) => (/^[\w.,]+$/.test(texto(segs).trim()) || !texto(segs).trim() ? segs : [{ t: '(', m: [], f: { ...f } }, ...segs, { t: ')', m: [], f: { ...f } }]);
+  const n = el.localName;
+  if (n === 'r') { [...el.children].filter((c) => c.localName === 't').forEach((t) => txt(t.textContent)); return out; }
+  if (n === 'f') return [...agrupar(parte('num')), { t: '/', m: [], f: { ...f } }, ...agrupar(parte('den'))];
+  if (n === 'sSup') return [...parte('e'), ...parte('sup', { ...f, sup: true })];
+  if (n === 'sSub') return [...parte('e'), ...parte('sub', { ...f, sub: true })];
+  if (n === 'sSubSup') return [...parte('e'), ...parte('sub', { ...f, sub: true }), ...parte('sup', { ...f, sup: true })];
+  if (n === 'sPre') return [...parte('sub', { ...f, sub: true }), ...parte('sup', { ...f, sup: true }), ...parte('e')];
+  if (n === 'rad') {
+    const grau = texto(parte('deg')).trim();
+    return [{ t: (grau === '3' ? '∛' : grau === '4' ? '∜' : (grau ? grau : '') + '√'), m: [], f: { ...f } }, ...agrupar(parte('e'))];
+  }
+  if (n === 'd') {
+    const pr = filho(el, 'dPr');
+    const ini = filho(pr, 'begChr') ? atr(filho(pr, 'begChr'), 'val') ?? '' : '(';
+    const fim = filho(pr, 'endChr') ? atr(filho(pr, 'endChr'), 'val') ?? '' : ')';
+    const sep = filho(pr, 'sepChr') ? atr(filho(pr, 'sepChr'), 'val') ?? '' : ';';
+    const itens = filhos(el, 'e').map((e) => matematica(e, f));
+    txt(ini);
+    itens.forEach((s, k) => { if (k) txt(sep + ' '); out.push(...s); });
+    txt(fim);
+    return out;
+  }
+  if (n === 'nary') {
+    const pr = filho(el, 'naryPr');
+    txt(filho(pr, 'chr') ? atr(filho(pr, 'chr'), 'val') : '∫');
+    return [...out, ...parte('sub', { ...f, sub: true }), ...parte('sup', { ...f, sup: true }), { t: ' ', m: [], f: { ...f } }, ...parte('e')];
+  }
+  if (n === 'func') return [...parte('fName'), { t: ' ', m: [], f: { ...f } }, ...parte('e')];
+  if (n === 'm') { // matriz: linhas separadas por "; "
+    filhos(el, 'mr').forEach((mr, k) => { if (k) txt('; '); filhos(mr, 'e').forEach((e, j) => { if (j) txt(' '); out.push(...matematica(e, f)); }); });
+    return out;
+  }
+  for (const c of el.children) if (!/Pr$/.test(c.localName)) out.push(...matematica(c, f));
+  return out;
+}
+
 // imagem(blob, extensao) => Promise<dataURL|null>
 export async function lerDocx(buffer, { imagem = async () => null } = {}) {
   if (new Uint8Array(buffer.slice(0, 4)).join() === '208,207,17,224') {
@@ -160,19 +219,33 @@ export async function lerDocx(buffer, { imagem = async () => null } = {}) {
       }));
     });
     [...numXml.documentElement.children].filter((e) => e.localName === 'num').forEach((n) => {
-      numeracao[atr(n, 'numId')] = abstratos[atr(filho(n, 'abstractNumId'), 'val')] || [];
+      const abs = atr(filho(n, 'abstractNumId'), 'val');
+      // "recomeçar a numeração" do Word: <w:lvlOverride w:ilvl="0"><w:startOverride w:val="1"/>
+      const recomeca = {};
+      filhos(n, 'lvlOverride').forEach((o) => {
+        const ini = filho(o, 'startOverride');
+        if (ini) recomeca[Number(atr(o, 'ilvl') || 0)] = Number(atr(ini, 'val') || 1);
+      });
+      numeracao[atr(n, 'numId')] = { abs, niveis: abstratos[abs] || [], recomeca };
     });
   }
+  // como no Word: listas com o mesmo modelo continuam a contagem, a não ser que mandem recomeçar
   const contadores = {};
+  const usados = new Set();
   const rotuloLista = (pPr) => {
     const numPr = filho(pPr, 'numPr');
     if (!numPr) return '';
     const id = atr(filho(numPr, 'numId'), 'val');
     const nivel = Number(atr(filho(numPr, 'ilvl'), 'val') || 0);
-    const niveis = numeracao[id];
+    const lista = numeracao[id];
+    const niveis = lista && lista.niveis;
     if (!id || id === '0' || !niveis || !niveis[nivel]) return '';
-    const c = (contadores[id] = contadores[id] || []);
-    c[nivel] = (c[nivel] || niveis[nivel].inicio - 1) + 1;
+    const c = (contadores[lista.abs] = contadores[lista.abs] || []);
+    if (!usados.has(id)) {
+      usados.add(id);
+      for (const [nv, ini] of Object.entries(lista.recomeca)) { c[nv] = ini - 1; c.length = Number(nv) + 1; }
+    }
+    c[nivel] = (c[nivel] ?? niveis[nivel].inicio - 1) + 1;
     c.length = nivel + 1;
     if (niveis[nivel].fmt === 'bullet' || niveis[nivel].fmt === 'none') return '';
     return niveis[nivel].texto.replace(/%(\d)/g, (_, k) => numeroFormatado(c[k - 1] || niveis[k - 1]?.inicio || 1, niveis[k - 1]?.fmt || 'decimal')) + ' ';
@@ -196,12 +269,14 @@ export async function lerDocx(buffer, { imagem = async () => null } = {}) {
   async function paragrafo(p) {
     const pPr = filho(p, 'pPr');
     const segs = [];
+    const caixas = []; // caixas de texto encontradas neste parágrafo
     const rotulo = rotuloLista(pPr);
     if (rotulo) segs.push({ t: rotulo, m: [], f: {} });
     async function percorrer(el) {
       for (const c of el.children) {
         const n = c.localName;
         if (n === 'pPr' || n === 'rPr' || n === 'del' || n === 'moveFrom') continue;
+        if (n === 'oMath' || n === 'oMathPara') { segs.push(...matematica(c)); continue; }
         if (n === 'AlternateContent') { const ch = filho(c, 'Choice') || filho(c, 'Fallback'); if (ch) await percorrer(ch); continue; }
         if (n === 'r') await trecho(c);
         else await percorrer(c);
@@ -228,10 +303,13 @@ export async function lerDocx(buffer, { imagem = async () => null } = {}) {
       for (const c of r.children) {
         const n = c.localName;
         if (n === 't') segs.push({ t: c.textContent, m, f });
+        else if (n === 'sym') segs.push({ t: simbolo(c), m, f });
         else if (n === 'tab') segs.push({ t: ' ', m, f });
         else if (n === 'br' || n === 'cr') segs.push({ t: '\n', m: [], f: {} });
         else if (n === 'drawing' || n === 'pict' || n === 'object' || n === 'AlternateContent') {
           const alvo = n === 'AlternateContent' ? (filho(c, 'Choice') || filho(c, 'Fallback')) : c;
+          // caixa de texto: o texto dela entra logo depois deste parágrafo (só da versão principal, sem duplicar)
+          if (alvo) caixas.push(...[...alvo.getElementsByTagName('*')].filter((e) => e.localName === 'txbxContent'));
           const blip = alvo && [...alvo.getElementsByTagName('*')].find((e) => e.localName === 'blip' || e.localName === 'imagedata');
           const id = blip && (blip.getAttribute('r:embed') || blip.getAttribute('r:id'));
           if (id) segs.push({ img: await lerImagemRel(id) });
@@ -251,11 +329,33 @@ export async function lerDocx(buffer, { imagem = async () => null } = {}) {
       } else atual.push(s);
     }
     linhas.push(atual);
+    for (const cx of caixas) await bloco(cx);
+  }
+  // Linha de tabela com uma linha de texto por célula vira uma linha só ("1. | Quanto é…", "a) 2 | b) 4", "1 | B").
+  // Se alguma célula tiver vários parágrafos (questão inteira numa célula), lê célula por célula.
+  async function linhaDeTabela(tr) {
+    const celulas = filhos(tr, 'tc');
+    const ini = linhas.length;
+    const porCelula = [];
+    for (const tc of celulas) {
+      const antes = linhas.length;
+      await bloco(tc);
+      porCelula.push(linhas.length - antes);
+    }
+    const produzidas = linhas.slice(ini);
+    const textos = produzidas.map((l) => textoDe(l).trim());
+    const varias = porCelula.some((n) => n > 1) || textos.filter((t) => RE_QUESTAO_NUM.test(t) || RE_QUESTAO_PALAVRA.test(t)).length > 1;
+    if (varias || produzidas.length < 2) return;
+    linhas.length = ini;
+    const juntas = [];
+    produzidas.forEach((l, k) => { if (k && textos[k]) juntas.push({ t: '   ', m: [], f: {} }); juntas.push(...l); });
+    linhas.push(juntas);
   }
   async function bloco(el) {
     for (const c of el.children) {
       if (c.localName === 'p') await paragrafo(c);
-      else if (['tbl', 'tr', 'tc', 'sdt', 'sdtContent', 'customXml', 'txbxContent'].includes(c.localName)) await bloco(c);
+      else if (c.localName === 'tr') await linhaDeTabela(c);
+      else if (['tbl', 'tc', 'sdt', 'sdtContent', 'customXml', 'txbxContent'].includes(c.localName)) await bloco(c);
     }
   }
   const corpo = [...doc.documentElement.children].find((e) => e.localName === 'body');
@@ -267,8 +367,16 @@ export async function lerDocx(buffer, { imagem = async () => null } = {}) {
 // Separação em questões
 // ---------------------------------------------------------------------------
 // tenta ler a linha como uma ou mais alternativas: [{ letra: 0..5 | null, marcada, segs }]
+const RE_MARCA_ANTES_DA_LETRA = /^\s*(?:[✓✔*➔→►]|\(\s*[xX✓✔]\s*\))\s*(?=\(?\s*[a-f]\s*[).\-–—])/i;
 function alternativasDaLinha(segs, esperada) {
   const t = textoDe(segs);
+  // "✓ b) 3,14" ou "(X) b) 3,14": a marca vem antes da letra
+  const antes = t.match(RE_MARCA_ANTES_DA_LETRA);
+  if (antes) {
+    const r = alternativasDaLinha(fatiar(segs, antes[0].length), esperada);
+    if (r && r.length === 1) r[0].marcada = true;
+    return r;
+  }
   const caixa = t.match(RE_ALT_CAIXA);
   if (caixa) return [{ letra: null, marcada: !!caixa[1], segs: fatiar(segs, caixa[0].length) }];
   const m = t.match(RE_ALT);
@@ -424,6 +532,12 @@ export function separarQuestoes(linhas) {
 
   const gabarito = {};
   for (const m of textoGabarito.matchAll(RE_PAR_GABARITO)) gabarito[Number(m[1])] = m[2].toUpperCase();
+  // gabarito só com letras, na ordem das questões objetivas: "GABARITO: A C B D"
+  if (!Object.keys(gabarito).length && textoGabarito.trim()) {
+    const letras = [...textoGabarito.matchAll(/(?:^|[\s,;|/–-])([a-f])(?=$|[\s,;|/.–-])/gi)].map((m) => m[1].toUpperCase());
+    const objetivas = brutas.filter((b) => b.alts.length >= 2);
+    if (letras.length && letras.length === objetivas.length) objetivas.forEach((b, k) => { gabarito[b.numero] = letras[k]; });
+  }
 
   const questoes = brutas.map((b) => {
     const q = fecharQuestao(b);
@@ -459,7 +573,8 @@ export function separarUmaQuestao(texto) {
 // pistas do cabeçalho do arquivo: "Disciplina: ARTES", "6º ano", "1ª série"
 export function pistasDoCabecalho(textos) {
   const tudo = textos.join('\n');
-  const disc = tudo.match(/disciplina\s*:\s*([^\n]+)/i);
+  // em cabeçalho de tabela vem "Disciplina: Matemática   Professor: …": para no espaço largo ou na barra
+  const disc = tudo.match(/disciplina\s*:\s*([^\n|]+?)(?:\s{2,}|\s*\||\n|$)/i);
   const ano = tudo.match(/(\d{1,2})\s*[º°ªo]?\s*ano\b/i);
   const serieEM = tudo.match(/(\d)\s*[ªº°a]?\s*s[ée]rie\b/i);
   return {
