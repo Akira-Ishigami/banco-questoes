@@ -25,7 +25,8 @@ export function sanitizar(html) {
         continue;
       }
       for (const at of [...filho.attributes]) {
-        const ok = (filho.tagName === 'IMG' && at.name === 'src' && /^(data:image\/|https?:)/i.test(at.value)) ||
+        // imagens: embutidas (data:), de sites (https) ou guardadas no sistema (/api/imagens/<hash>.<ext>)
+        const ok = (filho.tagName === 'IMG' && at.name === 'src' && /^(data:image\/|https?:|\/api\/imagens\/[a-f0-9]{32}\.(png|jpg|gif|webp|bmp)$)/i.test(at.value)) ||
           (['TD', 'TH'].includes(filho.tagName) && ['colspan', 'rowspan'].includes(at.name));
         if (!ok) filho.removeAttribute(at.name);
       }

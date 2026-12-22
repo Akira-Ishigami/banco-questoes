@@ -46,7 +46,7 @@ as $$
   select coalesce(jsonb_agg(jsonb_build_object('tipo', tipo, 'id', id, 'valor', valor, 'ordem', ordem, 'em', atualizado_em)
                             order by ordem, tipo, id), '[]'::jsonb)
   from public.bq_dados
-  where tipo <> 'copia';
+  where tipo not in ('copia', 'imagem'); -- imagens das questões são lidas uma a uma, quando a tela pede
 $$;
 
 -- Versão atual (pergunta barata, feita a cada pedido)

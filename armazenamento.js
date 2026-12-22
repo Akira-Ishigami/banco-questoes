@@ -36,6 +36,19 @@ function local(arquivo) {
     },
     async sincronizar() { return null; },
     async manterAtivo() { return { ok: true, local: true }; },
+    // imagens das questões: um arquivo por imagem em data/imagens/<hash>.<ext>
+    async guardarImagens(lista) {
+      const pasta = path.join(path.dirname(arquivo), 'imagens');
+      fs.mkdirSync(pasta, { recursive: true });
+      for (const im of lista) {
+        const destino = path.join(pasta, im.nome);
+        if (!fs.existsSync(destino)) fs.writeFileSync(destino, Buffer.from(im.b64, 'base64'));
+      }
+    },
+    async lerImagem(nome) {
+      const f = path.join(path.dirname(arquivo), 'imagens', nome);
+      return fs.existsSync(f) ? fs.readFileSync(f) : null;
+    },
     async guardarCopia(db, nome) {
       fs.writeFileSync(path.join(path.dirname(arquivo), nome + '.json'), JSON.stringify(db)); // nome já vem com data
     },
@@ -159,6 +172,29 @@ function supabase(base, chave) {
       return lerTudo();
     }),
     manterAtivo: () => rpc('bq_manter_ativo'),
+    // imagens das questões: linhas tipo "imagem" (id = <hash>.<ext>), fora da carga normal do sistema
+    async guardarImagens(lista) {
+      let lote = [];
+      let tamanho = 0;
+      const enviar = async () => {
+        if (!lote.length) return;
+        await chamar(`${TABELA}?on_conflict=tipo,id`, lote, { Prefer: 'resolution=ignore-duplicates,return=minimal' });
+        lote = [];
+        tamanho = 0;
+      };
+      for (const im of lista) {
+        if (tamanho + im.b64.length > 8 * 1024 * 1024) await enviar();
+        lote.push({ tipo: 'imagem', id: im.nome, valor: { b64: im.b64 }, ordem: 0, atualizado_em: new Date().toISOString() });
+        tamanho += im.b64.length;
+      }
+      await enviar();
+    },
+    async lerImagem(nome) {
+      const res = await fetch(`${base}/rest/v1/${TABELA}?select=valor&tipo=eq.imagem&id=eq.${encodeURIComponent(nome)}`, { headers: { apikey: chave, Authorization: `Bearer ${chave}` } });
+      if (!res.ok) throw new Error(`Supabase (${res.status}) ao ler imagem`);
+      const linhas = await res.json();
+      return linhas[0] ? Buffer.from(linhas[0].valor.b64, 'base64') : null;
+    },
     async guardarCopia(db, nome) {
       await emFila(() => chamar(`${TABELA}?on_conflict=tipo,id`, [{ tipo: 'copia', id: nome.replace(/-\d+$/, ''), valor: db, ordem: 0, atualizado_em: new Date().toISOString() }], { Prefer: 'resolution=merge-duplicates,return=minimal' }));
     },

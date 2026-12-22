@@ -245,7 +245,7 @@ export async function telaImportarQuestoes(el) {
     });
     $$('input[name="b-dificuldade"]', p2).forEach((r) => (r.onchange = () => { base.dificuldade = r.value; }));
     $('#voltar-1', p2).onclick = () => voltarAoEnvio();
-    $('#continuar', p2).onclick = () => {
+    $('#continuar', p2).onclick = async () => {
       const nomes = { disciplinaId: ['a disciplina', '#b-disciplinaId'], serie: ['a série', '#b-serie'], dificuldade: ['a dificuldade', '#b-dificuldade'] };
       const falta = Object.keys(nomes).find((k) => !base[k] && (k !== 'dificuldade' || precisaBase()));
       if (falta) {
@@ -255,9 +255,32 @@ export async function telaImportarQuestoes(el) {
         (alvo.matches('select') ? alvo : $('input', alvo)).focus({ preventScroll: true });
         return;
       }
+      await marcarRepetidas();
       desenharConferencia();
       mostrarPasso(3);
     };
+  }
+
+  // Questão que já está no banco (mesma disciplina) ou que aparece duas vezes no arquivo: vem desmarcada,
+  // com o aviso de onde está a original. O professor pode marcar "Usar esta questão" se quiser salvar mesmo assim.
+  async function marcarRepetidas() {
+    let existentes = [];
+    try { existentes = await api.get('/questoes'); } catch { /* sem a lista: segue sem o aviso */ }
+    const chave = (html) => normalizar(textoPuro(html)).replace(/\s+/g, ' ').slice(0, 400);
+    const noBanco = new Map(existentes.filter((q) => q.disciplinaId === base.disciplinaId).map((q) => [chave(q.enunciado), q.codigo]));
+    const noArquivo = new Map();
+    itens.forEach((it, i) => {
+      const k = chave(it.enunciado);
+      if (k.length < 15) return; // enunciado curto ou só imagem: não dá para comparar com segurança
+      if (it.repetida === undefined) {
+        const codigo = noBanco.get(k);
+        const primeira = noArquivo.get(k);
+        it.repetida = codigo ? `Esta questão já está no banco (${codigo}).`
+          : primeira != null ? `Esta questão aparece duas vezes no arquivo (igual à questão ${rotuloQ(itens[primeira])}).` : '';
+        if (it.repetida) it.incluir = false;
+      }
+      if (!noArquivo.has(k)) noArquivo.set(k, i);
+    });
   }
 
   // ---------- passo 3: conferência
@@ -345,7 +368,7 @@ export async function telaImportarQuestoes(el) {
         <label class="check cad-usar"><input type="checkbox" data-c="incluir" ${it.incluir ? 'checked' : ''}> Usar esta questão</label>
       </header>
       ${it.incluir ? `<div class="cad-avisos">${avisosHtml(it)}</div>${it.editando ? edicaoQuestao(it, i) : vistaQuestao(it, i)}`
-    : '<p class="suave cad-fora">Esta questão não vai ser salva. Marque "Usar esta questão" para incluir.</p>'}
+    : `<p class="suave cad-fora">${it.repetida ? `<b>${esc(it.repetida)}</b> ` : ''}Esta questão não vai ser salva. Marque "Usar esta questão" para incluir.</p>`}
     </article>`;
   };
 
@@ -530,14 +553,36 @@ export async function telaImportarQuestoes(el) {
       };
     });
     const enviar = destino === 'enviar';
+    // Envia em partes: a Vercel aceita no máximo 4,5 MB por pedido (as imagens vão junto)
+    const LIMITE = 3 * 1024 * 1024;
+    const tamanhos = questoes.map((q) => JSON.stringify(q).length);
+    const grande = tamanhos.findIndex((t) => t > LIMITE);
+    if (grande >= 0) {
+      toast(`A questão ${questoes[grande].rotulo} tem imagens grandes demais. Clique em Corrigir e tire ou troque as imagens por versões menores.`, 'erro');
+      return;
+    }
+    const partes = [];
+    let parte = [];
+    let soma = 0;
+    questoes.forEach((q, k) => {
+      if (parte.length && (soma + tamanhos[k] > LIMITE || parte.length >= 150)) { partes.push(parte); parte = []; soma = 0; }
+      parte.push(k);
+      soma += tamanhos[k];
+    });
+    if (parte.length) partes.push(parte);
     const botao = $('#salvar', el);
     botao.disabled = true;
     botao.textContent = 'Salvando…';
+    let n = 0;
     try {
-      const r = await api.post('/questoes/lote', { questoes, enviar });
+      for (let i = 0; i < partes.length; i++) {
+        if (partes.length > 1) botao.textContent = `Salvando… parte ${i + 1} de ${partes.length}`;
+        const r = await api.post('/questoes/lote', { questoes: partes[i].map((k) => questoes[k]), enviar });
+        n += r.criadas;
+        partes[i].forEach((k) => { sel[k].it.salva = true; });
+      }
       salvo = true;
       itens = [];
-      const n = r.criadas;
       $('#conferencia', el).innerHTML = `
         <div class="card tela-sucesso imp-sucesso" role="status">
           ${icone('checkCirculo', { tamanho: 56 })}
@@ -552,6 +597,13 @@ export async function telaImportarQuestoes(el) {
       $('#outro', el).onclick = () => voltarAoEnvio(false);
       mostrarPasso(4);
     } catch (e) {
+      if (n) {
+        // parte já foi salva: tira da lista as que entraram e deixa o resto para tentar de novo
+        itens = itens.filter((it) => !it.salva);
+        desenharConferencia();
+        toast(`${n} ${n === 1 ? 'questão foi salva' : 'questões foram salvas'}. As outras ainda não: ${e.message} Confira e clique em salvar de novo.`, 'erro');
+        return;
+      }
       erro(e);
       botao.disabled = false;
       atualizarResumo();

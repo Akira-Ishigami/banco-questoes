@@ -108,6 +108,17 @@ async function carregarDb() {
     db = require('./seed.js')({ uid, agora, hashSenha, PERMISSOES_PADRAO, CABECALHO_PADRAO });
     console.log('  Banco novo criado com dados de exemplo.');
   }
+  // questões antigas com imagem embutida: a imagem vai para o armazenamento à parte
+  imagensPendentes.clear();
+  for (const q of db.questoes) {
+    if (/src\s*=\s*["']data:image\//i.test(q.enunciado || '')) q.enunciado = extrairImagens(q.enunciado);
+    if (/src\s*=\s*["']data:image\//i.test(q.respostaEsperada || '')) q.respostaEsperada = extrairImagens(q.respostaEsperada);
+  }
+  if (imagensPendentes.size) {
+    console.log(`  Separando ${imagensPendentes.size} imagem(ns) das questões…`);
+    await armazem.guardarImagens([...imagensPendentes.values()]);
+    imagensPendentes.clear();
+  }
   await armazem.salvar(db); // só envia o que mudou (nada, se já estava tudo igual)
 }
 
@@ -243,6 +254,23 @@ function registrar(obj, user, acao, comentario) {
 // Questões
 // ---------------------------------------------------------------------------
 // importando = true relaxa série/dificuldade (material externo nem sempre traz essa informação)
+// Imagens embutidas nas questões (data:image/...;base64) vão para o armazenamento à parte;
+// a questão guarda só o endereço /api/imagens/<hash>.<ext>. Mantém leve a lista de questões
+// (a Vercel limita respostas a 4,5 MB) e guarda cada imagem uma vez só.
+const EXT_IMAGEM = { png: 'png', jpeg: 'jpg', jpg: 'jpg', gif: 'gif', webp: 'webp', bmp: 'bmp' };
+const MIME_IMAGEM = { png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
+const RE_ARQ_IMAGEM = /^[a-f0-9]{32}\.(png|jpg|gif|webp|bmp)$/;
+const imagensPendentes = new Map(); // nome -> { nome, b64 } (gravadas antes das questões, no fim do pedido)
+function extrairImagens(html) {
+  return String(html || '').replace(/(<img\b[^>]*?\bsrc\s*=\s*)(["'])data:image\/(png|jpe?g|gif|webp|bmp);base64,([A-Za-z0-9+/=\s]+)\2/gi, (tudo, ini, aspas, tipo, b64) => {
+    const limpo = b64.replace(/\s+/g, '');
+    if (!limpo) return tudo;
+    const nome = crypto.createHash('sha256').update(limpo).digest('hex').slice(0, 32) + '.' + EXT_IMAGEM[tipo.toLowerCase()];
+    if (!imagensPendentes.has(nome)) imagensPendentes.set(nome, { nome, b64: limpo });
+    return `${ini}${aspas}/api/imagens/${nome}${aspas}`;
+  });
+}
+
 function normalizarQuestao(b, { importando = false } = {}) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) falha(400, 'Questão inválida.');
   const tipo = b.tipo === 'discursiva' ? 'discursiva' : 'objetiva';
@@ -256,11 +284,11 @@ function normalizarQuestao(b, { importando = false } = {}) {
     dificuldade: difOk ? Number(b.dificuldade) : 2,
     origem: txt(b.origem, 60) || 'Autoral',
     fonte: txt(b.fonte, 200),
-    enunciado: String(b.enunciado || ''),
+    enunciado: extrairImagens(b.enunciado),
     alternativas: [],
     // alternativas desenhadas no próprio enunciado (ex.: imagem escaneada): guarda só letras + gabarito
     alternativasNoEnunciado: tipo === 'objetiva' && !!b.alternativasNoEnunciado,
-    respostaEsperada: String(b.respostaEsperada || ''),
+    respostaEsperada: extrairImagens(b.respostaEsperada),
     resolucao: String(b.resolucao || ''),
     linhas: Math.max(0, Math.min(40, Number(b.linhas) || 0)),
     valor: lerValor(b.valor, 'Valor da questão'),
@@ -403,10 +431,10 @@ function provaCompleta(p, user = null) {
 // Rotas
 // ---------------------------------------------------------------------------
 const rotas = [];
-function rota(metodo, padrao, acesso, fn) {
+function rota(metodo, padrao, acesso, fn, opcoes = {}) {
   const chaves = [];
   const re = new RegExp('^' + padrao.replace(/:(\w+)/g, (_, k) => (chaves.push(k), '([^/]+)')) + '$');
-  rotas.push({ metodo, re, chaves, acesso, fn });
+  rotas.push({ metodo, re, chaves, acesso, fn, ...opcoes });
 }
 
 // --- autenticação
@@ -660,6 +688,15 @@ rota('POST', '/api/questoes/importar', 'dados.backup', (ctx) => {
   salvarDb();
   return { criadas, ignoradas: lista.length - criadas, erros };
 });
+
+// --- imagens das questões
+rota('GET', '/api/imagens/:arquivo', 'logado', async (ctx) => {
+  const nome = ctx.params.arquivo;
+  if (!RE_ARQ_IMAGEM.test(nome)) falha(404, 'Imagem não encontrada.');
+  const dados = await armazem.lerImagem(nome);
+  if (!dados) falha(404, 'Imagem não encontrada.');
+  return { binario: dados, tipo: MIME_IMAGEM[nome.split('.').pop()] };
+}, { livre: true });
 
 // --- assuntos (professores podem criar ao cadastrar questão)
 rota('POST', '/api/assuntos', 'questoes.criar', (ctx) => {
@@ -933,9 +970,15 @@ rota('PUT', '/api/config/permissoes', 'config.gerenciar', (ctx) => {
 });
 
 // --- backup
-rota('GET', '/api/backup', 'dados.backup', (ctx) => {
+rota('GET', '/api/backup', 'dados.backup', async (ctx) => {
   ctx.setHeader('Content-Disposition', `attachment; filename="banco-questoes-backup-${agora().slice(0, 10)}.json"`);
-  return db;
+  const nomes = new Set((JSON.stringify(db).match(/\/api\/imagens\/[a-f0-9]{32}\.(?:png|jpg|gif|webp|bmp)/g) || []).map((x) => x.split('/').pop()));
+  const imagens = {};
+  for (const nome of nomes) {
+    const dados = await armazem.lerImagem(nome).catch(() => null);
+    if (dados) imagens[nome] = dados.toString('base64');
+  }
+  return { ...db, imagens };
 });
 function validarBackup(b) {
   const ruim = (msg) => falha(400, 'Arquivo de backup inválido: ' + msg);
@@ -958,6 +1001,11 @@ rota('POST', '/api/restaurar', 'dados.backup', async (ctx) => {
   const b = ctx.body;
   if (!b || !Array.isArray(b.usuarios) || !Array.isArray(b.questoes) || !Array.isArray(b.provas) || !b.config) falha(400, 'Arquivo de backup inválido.');
   validarBackup(b);
+  const imagensDoBackup = b.imagens && typeof b.imagens === 'object' ? b.imagens : {};
+  delete b.imagens;
+  for (const [nome, b64] of Object.entries(imagensDoBackup)) {
+    if (RE_ARQ_IMAGEM.test(nome) && typeof b64 === 'string' && /^[A-Za-z0-9+/=]+$/.test(b64)) imagensPendentes.set(nome, { nome, b64 });
+  }
   if (!b.usuarios.some((u) => u.perfil === 'direcao' && u.ativo !== false)) falha(400, 'O backup não tem nenhum usuário da direção ativo.');
   // migra numa cópia: se algo falhar, o banco atual continua intacto
   const anterior = db;
@@ -1074,10 +1122,17 @@ async function tratarApi(req, res, url) {
     }
     // só recebe arquivos/dados de quem está logado
     if (r.acesso !== 'publico' && !usuarioDaRequisicao(req)) falha(401, 'Sessão expirada. Entre novamente.');
+    if (r.livre) {
+      ctx.user = usuarioDaRequisicao(req);
+      const saida = await r.fn(ctx);
+      res.writeHead(200, { ...SEGURANCA, 'Content-Type': saida.tipo, 'Cache-Control': 'private, max-age=31536000, immutable' });
+      return res.end(saida.binario);
+    }
     ctx.body = ['POST', 'PUT'].includes(req.method) ? await lerCorpo(req) : {};
     // ler o banco → executar → gravar acontece um pedido de cada vez neste servidor;
     // entre servidores diferentes (Vercel), a função bq_gravar do banco recusa gravações cruzadas
     const resultado = await umDeCadaVez(async () => {
+      imagensPendentes.clear();
       const novo = await armazem.sincronizar();
       ultimaAtividade = Date.now();
       if (novo) {
@@ -1093,6 +1148,11 @@ async function tratarApi(req, res, url) {
       if (alterado) {
         alterado = false;
         try {
+          // imagens primeiro: a questão nunca aponta para uma imagem que não foi guardada
+          if (imagensPendentes.size) {
+            await armazem.guardarImagens([...imagensPendentes.values()]);
+            imagensPendentes.clear();
+          }
           await armazem.salvar(db);
         } catch (e) {
           if (e.conflito) falha(409, 'Outra pessoa salvou uma alteração nisso ao mesmo tempo. Nada foi perdido: recarregue a página (F5) e faça de novo.');
