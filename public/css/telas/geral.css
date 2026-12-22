@@ -216,3 +216,43 @@ h1[tabindex="-1"]:focus { outline: none; }
 /* questão que já está na prova: verde claro (diferente do botão "Pôr na prova") */
 .btn.g-na-prova { background: var(--verde-suave); border-color: var(--verde); color: var(--verde-escuro); }
 .btn.g-na-prova:hover { background: var(--folha); }
+
+/* ---------- séries do professor (usuários) ---------- */
+.g-pessoa-txt > .g-pessoa-series { font-size: .9rem; color: var(--tinta-suave); }
+.g-checks-series { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+
+/* ---------- configurações em modo consulta ---------- */
+.g-consulta { display: flex; align-items: center; gap: 8px; margin: -6px 0 18px; font-weight: 600; }
+.g-consulta .ico { color: var(--alerta); flex: none; }
+.g-fieldset-limpo { border: 0; padding: 0; margin: 0; min-width: 0; }
+.g-so-consulta input:disabled, .g-so-consulta textarea:disabled, .g-so-consulta select:disabled {
+  background: var(--papel); color: var(--tinta); opacity: 1; cursor: default; -webkit-text-fill-color: var(--tinta);
+}
+.g-so-consulta .check:has(input:disabled) { cursor: default; }
+.g-assunto.g-assunto-ver { cursor: default; }
+.g-assunto.g-assunto-ver:hover { border-color: var(--linha); color: var(--tinta-2); background: var(--papel); }
+.g-lista-ver { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.g-lista-ver li { padding: 6px 14px; border-radius: 99px; background: var(--papel); color: var(--tinta); font-weight: 600; }
+
+/* ---------- calendário e prazos ---------- */
+.g-periodos { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.g-periodos .card + .card { margin-top: 0; }
+.g-periodo h3 { margin: 0 0 10px; font-size: 1.15rem; }
+.g-periodo-topo { display: flex; align-items: flex-end; gap: 12px; }
+.g-periodo-nome { flex: 1; max-width: 360px; }
+.g-periodo-topo .btn { margin-bottom: 18px; }
+.g-periodo-campos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 16px; }
+.g-periodo-campos .campo { margin-bottom: 4px; }
+.g-periodo-campos input[type=date] { min-height: 48px; font-size: 1rem; }
+.g-periodo-campos .g-prazo > span { color: var(--alerta); }
+.g-periodo-campos .g-prazo input { border-color: var(--amarelo); }
+.g-periodo-datas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 16px; margin: 0; }
+.g-periodo-datas dt { font-size: .88rem; color: var(--tinta-suave); }
+.g-periodo-datas dd { margin: 0; font-weight: 700; font-size: 1.05rem; }
+.g-periodo-datas .g-prazo dt { color: var(--alerta); font-weight: 650; }
+@media (max-width: 600px) {
+  .g-periodo-campos, .g-periodo-datas { grid-template-columns: 1fr; }
+  .g-periodo-topo { flex-direction: column; align-items: stretch; gap: 0; }
+  .g-periodo-nome { max-width: none; }
+  .g-periodo-topo .btn { margin-bottom: 10px; align-self: flex-end; }
+}

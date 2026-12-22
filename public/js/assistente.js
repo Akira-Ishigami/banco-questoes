@@ -117,7 +117,7 @@ const GUIAS = [
     ] })],
   [/^\/provas$/, () => ({ titulo: 'Provas', passos: [
     { texto: 'Clique numa prova para ver o que fazer com ela.', alvo: '.acp-item a, .lista-provas a' },
-    { texto: 'A frase colorida mostra a situação: Precisa de ajuste, Rascunho, Com a coordenação, Pronta para imprimir ou Impressa.', alvo: '.acp-item .acp-sit' },
+    { texto: 'A frase colorida mostra a situação: Precisa de ajuste, Rascunho, Com a coordenação, Aprovada (pronta para gerar) ou Gerada.', alvo: '.acp-item .acp-sit' },
     ...(tem('.acp-filtros') ? [{ texto: 'Use os botões do topo para ver só uma situação.', alvo: '.acp-filtros' }] : []),
   ] })],
   [/^\/provas\/[\w-]+$/, () => (tem('.tela-sucesso')
@@ -151,8 +151,15 @@ const GUIAS = [
     { texto: 'Para trocar a senha ou ligar o assistente de alguém, clique em "Editar" na pessoa.', alvo: '.g-pessoa [data-id]' },
     { texto: 'Use os botões do topo para ver só professores, coordenação ou direção.', alvo: '#filtro-perfil' },
   ] })],
+  [/^\/acompanhamento$/, () => ({ titulo: 'Acompanhamento', passos: [
+    { texto: 'Escolha o bimestre (ou "Todos") nos botões do topo.', alvo: '#acm-periodos' },
+    { texto: 'Veja o prazo de entrega do período e os números: aprovadas no prazo, com a coordenação, precisam de ajuste e atrasadas.', alvo: '.acm-prazo' },
+    ...(tem('#acm-h-prof') ? [{ texto: 'Em "Por professor", as linhas com faixa laranja têm avaliações atrasadas.', alvo: '#acm-h-prof' }] : []),
+    ...(tem('#acm-h-aee') ? [{ texto: 'No fim, as avaliações adaptadas (AEE): para quem é e quais recursos usa.', alvo: '#acm-h-aee' }] : []),
+  ] })],
   [/^\/config$/, () => ({ titulo: 'Configurações', passos: [
     { texto: 'Escolha o que quer mudar nas abas do topo.', alvo: '.g-abas' },
+    { texto: 'Na aba "Calendário e prazos", defina os bimestres e até quando as avaliações de cada um devem estar aprovadas.', alvo: '[data-aba="calendario"]' },
     ...(tem('#previa') ? [{ texto: 'Na aba da escola, a prévia mostra como o topo da prova vai sair.', alvo: '#previa' }] : []),
     { texto: 'Depois de mudar, clique no botão verde "Salvar".', alvo: '.barra-acao .btn-caneta' },
     { texto: 'Para guardar uma cópia de tudo, abra "Cópia de segurança" e clique em "Baixar".', alvo: '[data-aba="dados"]' },

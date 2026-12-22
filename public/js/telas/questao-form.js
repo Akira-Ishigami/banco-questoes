@@ -93,8 +93,9 @@ export async function telaQuestaoForm(el, { params }) {
 
         <div id="bloco-discursiva" class="cad-bloco">
           <label class="campo cad-linhas"><span>Linhas para o aluno responder</span><input type="number" name="linhas" min="0" max="40" value="${q.linhas || 5}"></label>
-          <details class="mais-opcoes" ${q.respostaEsperada ? 'open' : ''}><summary>Escrever a resposta esperada <small class="suave">opcional, só você vê</small></summary>
-            <div class="mt">${editorHtml('ed-resposta', q.respostaEsperada, { placeholder: 'Pontos que a resposta deve ter, como corrigir…', pequeno: true })}</div></details>
+          <details class="mais-opcoes" ${q.respostaEsperada ? 'open' : ''}><summary>Resposta esperada e critérios de correção (rubrica) <small class="suave">opcional, não sai na prova do aluno</small></summary>
+            <p class="suave mt">O que vale ponto: escreva a resposta certa e quanto vale cada parte. Isso sai no gabarito do professor.</p>
+            <div class="mt">${editorHtml('ed-resposta', q.respostaEsperada, { placeholder: 'Ex.: cita duas causas (1 ponto cada); explica com as próprias palavras (1 ponto)…', pequeno: true })}</div></details>
         </div>
       </section>
 

@@ -1,9 +1,9 @@
-// Impressão: prova do aluno (versões embaralhadas), cartão-resposta e gabarito; fila de impressão.
+// Gerar avaliação: prova do aluno (versões embaralhadas), cartão-resposta e gabarito; avaliações prontas (coordenação).
 import { api } from '../api.js';
-import { esc, $, $$, toast, erro, confirmar, sanitizar, rngComSemente, embaralhar, dataBR, dataHoraBR, LETRAS } from '../ui.js';
-import { estado, pode, badge, nomeDisciplina, nomeUsuario, nomeAssunto, fmtValor, rotuloPontos, somaValores, familiaDaProva } from '../estado.js';
+import { esc, $, $$, toast, erro, confirmar, sanitizar, textoPuro, rngComSemente, embaralhar, dataBR, LETRAS } from '../ui.js';
+import { estado, pode, podeGerarProva, nomeDisciplina, nomeUsuario, nomeAssunto, fmtValor, rotuloPontos, somaValores, familiaDaProva } from '../estado.js';
 import { icone } from '../icones.js';
-import { paraQuem, quandoAplica, situacao } from './provas.js';
+import { paraQuem, quandoAplica, situacao, etiquetaAdaptada } from './provas.js';
 
 // ---------------------------------------------------------------------------
 // Geração das versões
@@ -38,8 +38,9 @@ const nomeTurma = (prova, t) => (serieCurta(prova) ? serieCurta(prova) + ' ' + t
 const marcarTurmas = (prova) => listaTurmas(prova.turma)
   .map((t) => `<span class="turma-marcar">${esc(nomeTurma(prova, t))} (&nbsp;&nbsp;&nbsp;)</span>`).join(' ');
 // título sem repetir o tipo: "1ª Avaliação de Artes" em vez de "Prova — 1ª Avaliação de Artes"
+// a folha não leva o "— adaptada (AEE)" do nome: o aluno não precisa ver rótulo (a marca fica só no gabarito do professor)
 const tituloDaProva = (prova) => {
-  const t = String(prova.titulo || '');
+  const t = String(prova.titulo || '').replace(/\s*—\s*adaptada \(AEE\)\s*$/i, '');
   return /prova|avalia|simulado|lista|recupera|refor|atividade|trabalho/i.test(t) ? t : `${prova.tipo} — ${t}`;
 };
 
@@ -104,10 +105,14 @@ function folhaProva(prova, versao) {
 // Cartão-resposta. gabarito = true: o mesmo cartão com a bolinha certa preenchida de preto (gabarito do professor)
 function folhaCartao(prova, versao, gabarito = false) {
   const objetivas = versao.itens.map((it, i) => ({ ...it, n: i + 1 }));
+  // no gabarito: resposta esperada e critérios de correção das discursivas (quando o professor escreveu)
+  const rubricas = gabarito ? objetivas.filter((it) => it.q.tipo === 'discursiva' && textoPuro(it.q.respostaEsperada)) : [];
+  const temRubrica = (it) => rubricas.includes(it);
   return `
   <section class="folha">
     ${cabecalho(prova, versao, {
-      centro: [gabarito ? 'Gabarito do professor' : 'Cartão-resposta', tituloDaProva(prova)],
+      // a marca "adaptada" vai só no gabarito do professor (a folha do aluno não leva rótulo)
+      centro: [gabarito ? 'Gabarito do professor' + (prova.adaptada ? ' — adaptada' : '') : 'Cartão-resposta', tituloDaProva(prova)],
       conteudo: false,
       instrucao: gabarito ? 'Gabarito do professor — não entregar ao aluno.' : 'Preencha completamente o círculo da alternativa escolhida, com caneta azul ou preta. Não rasure.',
     })}
@@ -118,9 +123,14 @@ function folhaCartao(prova, versao, gabarito = false) {
             ? it.alts.map((_, j) => (gabarito && j === it.correta
               ? `<span class="bolha cheia" aria-label="Resposta correta: ${LETRAS[j]}">${LETRAS[j]}</span>`
               : `<span class="bolha">${LETRAS[j]}</span>`)).join('')
-            : `<em class="cartao-disc">${gabarito ? 'discursiva — correção pelo professor' : 'discursiva — responda na prova'}</em>`}
+            : `<em class="cartao-disc">${gabarito ? (temRubrica(it) ? 'discursiva — veja os critérios abaixo' : 'discursiva — correção pelo professor') : 'discursiva — responda na prova'}</em>`}
         </div>`).join('')}
     </div>
+    ${rubricas.length ? `
+    <div class="gab-rubricas">
+      <h3>Resposta esperada e critérios de correção (rubrica)</h3>
+      ${rubricas.map((it) => `<div class="gab-rubrica"><b>Questão ${it.n}${pts(it.valor) ? ' ' + pts(it.valor) : ''}:</b><div class="conteudo-rico">${sanitizar(it.q.respostaEsperada)}</div></div>`).join('')}
+    </div>` : ''}
   </section>`;
 }
 
@@ -133,17 +143,19 @@ let ouvintesCtrlP = null; // um só par de ouvintes de impressão, da tela abert
 export async function telaImpressao(el, { params }) {
   const prova = await api.get('/provas/' + params[0]);
   const aprovada = ['aprovada', 'impressa'].includes(prova.status);
-  const podeImprimir = pode('provas.imprimir') && aprovada;
+  // quem registra a geração: a coordenação (qualquer avaliação aprovada) ou o professor autor (as próprias)
+  const podeRegistrar = podeGerarProva(prova);
+  const recursos = (prova.adaptada && prova.adaptacao && prova.adaptacao.recursos) || [];
   const versoes = gerarVersoes(prova);
   const temObjetivas = prova.questoes.some((q) => q.tipo === 'objetiva');
   const temBncc = prova.questoes.some((q) => (q.bncc || []).length);
   const opt = {
     versao: 'todas', cartaoJunto: !!prova.opcoes.cartaoResposta && temObjetivas, bncc: prova.opcoes.mostrarBncc !== false,
-    colunas: prova.opcoes.colunas, fonte: prova.opcoes.fonte,
+    colunas: prova.opcoes.colunas, fonte: prova.opcoes.fonte || 12, espacamento: recursos.includes('espacamento'),
   };
   const letras = versoes.length > 1 ? juntarE(versoes.map((v) => v.letra)) : '';
   // linha de apoio do botão "Imprimir prova": versões e cartão junto
-  const subProva = () => [letras ? 'versões ' + letras : '', opt.cartaoJunto ? (letras ? '+ cartão-resposta' : 'com cartão-resposta') : ''].filter(Boolean).join(' ');
+  const subProva = () => [letras ? 'versões ' + letras : '', opt.cartaoJunto ? (letras ? '+ cartão-resposta' : 'com cartão-resposta') : ''].filter(Boolean).join(' ') || 'imprimir ou salvar em PDF';
   const radios = (nome, itens, atual) => `<div class="opcoes-botao">${itens.map(([v, r]) => `
     <label><input type="radio" name="${nome}" value="${v}" ${String(v) === String(atual) ? 'checked' : ''}><span>${r}</span></label>`).join('')}</div>`;
 
@@ -152,10 +164,10 @@ export async function telaImpressao(el, { params }) {
       <div class="barra-impressao acp-imp">
         <div class="acp-imp-linha">
           <a class="btn" href="#/provas/${prova.id}" aria-label="Voltar para a prova">${icone('voltar')}<span class="bi-txt"> Voltar</span></a>
-          <div class="acp-imp-nome"><strong>${esc(prova.titulo)}</strong><small>${esc(situacao(prova))}${prova.copias ? ` · ${prova.copias} cópias pedidas` : ''}</small></div>
+          <div class="acp-imp-nome"><strong>${esc(prova.titulo)}${prova.adaptada ? ' ' + etiquetaAdaptada(prova) : ''}</strong><small>${esc(situacao(prova))}${prova.copias ? ` · ${prova.copias} cópias pedidas` : ''}</small></div>
         </div>
         <div class="acp-imp-botoes">
-          <button type="button" class="btn btn-caneta btn-grande" id="imprimir" data-parte="prova">${icone('impressora')} ${aprovada ? 'Imprimir prova' : 'Imprimir prévia da prova'}<small id="imp-sub">${subProva()}</small></button>
+          <button type="button" class="btn btn-caneta btn-grande" id="imprimir" data-parte="prova">${icone('impressora')} ${aprovada ? 'Gerar/Imprimir prova' : 'Imprimir prévia da prova'}<small id="imp-sub">${subProva()}</small></button>
           ${temObjetivas ? `
           <button type="button" class="btn btn-grande" id="imprimir-gabarito" data-parte="gabarito">${icone('checkCirculo')} Imprimir gabarito do professor<small>cartão com as respostas certas</small></button>
           <button type="button" class="btn btn-grande" id="imprimir-cartao" data-parte="cartao">${icone('documento')} Imprimir cartão-resposta<small>só o cartão, para os alunos</small></button>` : ''}
@@ -165,8 +177,9 @@ export async function telaImpressao(el, { params }) {
           <div class="acp-imp-campos">
             ${versoes.length > 1 ? `<fieldset><legend>Qual versão imprimir</legend>${radios('o-versao', [['todas', 'Todas'], ...versoes.map((v) => [v.letra, 'Só a ' + v.letra])], opt.versao)}</fieldset>` : ''}
             <fieldset><legend>Colunas da prova</legend>${radios('o-colunas', [[1, '1 coluna'], [2, '2 colunas']], opt.colunas)}</fieldset>
-            <fieldset><legend>Tamanho da letra</legend>${radios('o-fonte', [11, 12, 13, 14].map((n) => [n, n + ' pt']), opt.fonte)}</fieldset>
+            <fieldset><legend>Tamanho da letra</legend>${radios('o-fonte', [11, 12, 13, 14, 16, 18].map((n) => [n, n + ' pt']), opt.fonte)}</fieldset>
             <div class="acp-imp-checks">
+              ${prova.adaptada ? `<label class="check"><input type="checkbox" id="o-espaco" ${opt.espacamento ? 'checked' : ''}> Mais espaço entre as linhas e entre as questões</label>` : ''}
               ${temObjetivas ? `<label class="check"><input type="checkbox" id="o-cartao" ${opt.cartaoJunto ? 'checked' : ''}> Imprimir o cartão-resposta junto com a prova</label>` : ''}
               ${temBncc ? `<label class="check"><input type="checkbox" id="o-bncc" ${opt.bncc ? 'checked' : ''}> Mostrar os códigos BNCC nas questões</label>` : ''}
             </div>
@@ -201,6 +214,7 @@ export async function telaImpressao(el, { params }) {
     const folhas = $('#folhas', el);
     folhas.style.setProperty('--fonte-prova', opt.fonte + 'pt');
     folhas.style.setProperty('--familia-prova', familiaDaProva());
+    folhas.classList.toggle('folhas-espacadas', !!opt.espacamento);
     folhas.innerHTML = partes.join('');
   };
 
@@ -218,6 +232,8 @@ export async function telaImpressao(el, { params }) {
   };
   const bncc = $('#o-bncc', el);
   if (bncc) bncc.onchange = () => { opt.bncc = bncc.checked; desenhar(); };
+  const espaco = $('#o-espaco', el);
+  if (espaco) espaco.onchange = () => { opt.espacamento = espaco.checked; desenhar(); };
 
   // Ctrl+P (sem usar os botões): imprime só a prova dos alunos, nunca o gabarito junto
   let viaBotao = false;
@@ -242,16 +258,17 @@ export async function telaImpressao(el, { params }) {
       window.removeEventListener('afterprint', aposImprimir);
       viaBotao = false;
       desenhar();
-      // só a prova dos alunos conta como impressão (o gabarito e o cartão avulso não tiram da fila)
-      if (!podeImprimir || parte !== 'prova') return;
-      const ok = await confirmar('Registrar impressão', `A impressão foi concluída? Isso marca a prova como <b>impressa</b>${prova.copias ? ` (${prova.copias} cópias solicitadas)` : ''} e tira da fila.`, 'Sim, registrar', 'btn-caneta');
+      // só a prova dos alunos conta como geração (o gabarito e o cartão avulso não);
+      // pergunta só na primeira vez — a avaliação já gerada pode ser impressa de novo sem perguntas
+      if (!podeRegistrar || parte !== 'prova' || prova.status !== 'aprovada') return;
+      const ok = await confirmar('Avaliação gerada?', `Terminou de imprimir ou salvar o PDF? Isso marca a avaliação como <b>gerada</b>${prova.copias ? ` (${prova.copias} cópias pedidas)` : ''}.`, 'Sim, marcar como gerada', 'btn-caneta');
       if (!ok) return;
       try {
         const p = await api.post(`/provas/${prova.id}/imprimir`, { copias: prova.copias });
         prova.status = p.status;
         const sit = $('.acp-imp-nome small', el);
         if (sit) sit.textContent = situacao(prova) + (prova.copias ? ` · ${prova.copias} cópias pedidas` : '');
-        toast('Impressão registrada. A prova saiu da fila.', 'ok');
+        toast('Avaliação gerada.', 'ok');
       } catch (e) { erro(e); }
     };
     window.addEventListener('afterprint', aposImprimir);
@@ -262,7 +279,7 @@ export async function telaImpressao(el, { params }) {
 }
 
 // ---------------------------------------------------------------------------
-// Fila de impressão (direção)
+// Avaliações prontas (coordenação): aprovadas, para ver e baixar; o professor gera as suas
 // ---------------------------------------------------------------------------
 export async function telaFilaImpressao(el) {
   const provas = await api.get('/provas');
@@ -281,33 +298,33 @@ export async function telaFilaImpressao(el) {
           ${p.data ? `<strong>${dataBR(p.data + 'T12:00').slice(0, 5)}</strong><small>${esc(quandoAplica(p.data))}</small>` : '<strong>—</strong><small>sem data</small>'}
         </div>
         <div class="acp-fila-info">
-          <h2><a href="#/provas/${p.id}">${esc(p.titulo)}</a></h2>
+          <h2><a href="#/provas/${p.id}">${esc(p.titulo)}</a>${p.adaptada ? ' ' + etiquetaAdaptada(p) : ''}</h2>
           <p>${esc(paraQuem(p))}</p>
           <p class="suave">Professor(a): ${esc(nomeUsuario(p.autorId))}</p>
           <p class="acp-fila-copias">${p.copias ? `<strong>${plural(Number(p.copias), 'cópia', 'cópias')}</strong>` : '<strong>Cópias não informadas</strong>'}${p.opcoes.versoes > 1 ? ` · ${p.opcoes.versoes} versões (${juntarE('ABCD'.slice(0, p.opcoes.versoes).split(''))})` : ''}</p>
         </div>
-        <a class="btn btn-caneta btn-grande acp-fila-imprimir" href="#/imprimir/${p.id}">${icone('impressora')} Imprimir</a>
+        <a class="btn btn-caneta btn-grande acp-fila-imprimir" href="#/imprimir/${p.id}">${icone('baixar')} Ver e baixar</a>
       </article>`;
   };
 
   el.innerHTML = `
-    <div class="cabecalho-pagina"><div><h1>Imprimir provas</h1>
-      <p>${fila.length ? `${plural(fila.length, 'prova esperando', 'provas esperando')}${totalCopias ? ` · ${plural(totalCopias, 'cópia', 'cópias')} no total` : ''}. A de data mais próxima está em cima.` : 'Provas aprovadas pela coordenação aparecem aqui.'}</p>
+    <div class="cabecalho-pagina"><div><h1>Avaliações prontas</h1>
+      <p>${fila.length ? `${plural(fila.length, 'avaliação aprovada ainda não gerada', 'avaliações aprovadas ainda não geradas')}${totalCopias ? ` · ${plural(totalCopias, 'cópia', 'cópias')} no total` : ''}. A de data mais próxima está em cima. O professor gera a sua; aqui você pode ver e baixar qualquer uma.` : 'As avaliações aprovadas aparecem aqui.'}</p>
     </div></div>
     <div class="acp-fila">
       ${fila.length ? fila.map(cartao).join('') : `
-        <div class="vazio"><strong>${icone('checkCirculo')} Nenhuma prova esperando impressão.</strong>
-          Quando a coordenação aprovar uma prova, ela aparece aqui.
+        <div class="vazio"><strong>${icone('checkCirculo')} Nenhuma avaliação aprovada esperando.</strong>
+          Quando uma avaliação for aprovada, ela aparece aqui até o professor gerar.
           ${pode('provas.ver_todas') ? '<div class="flex mt acp-centro"><a class="btn btn-grande" href="#/provas">Ver provas da escola</a></div>' : ''}</div>`}
     </div>
     ${feitas.length ? `
       <details class="mais-opcoes card acp-feitas">
-        <summary>Já impressas (${feitas.length}) <small>para imprimir de novo</small></summary>
+        <summary>Já geradas (${feitas.length}) <small>para ver ou baixar de novo</small></summary>
         <ul class="acp-lista-feitas">${feitas.map((p) => `
           <li>
             <div><a href="#/provas/${p.id}">${esc(p.titulo)}</a>
-              <small>${p.impressaEm ? 'Impressa em ' + dataBR(p.impressaEm) + ' · ' : ''}${esc(paraQuem(p))} · ${esc(nomeUsuario(p.autorId))}</small></div>
-            <a class="btn" href="#/imprimir/${p.id}">${icone('impressora')} Imprimir de novo</a>
+              <small>${p.impressaEm ? 'Gerada em ' + dataBR(p.impressaEm) + ' · ' : ''}${esc(paraQuem(p))} · ${esc(nomeUsuario(p.autorId))}</small></div>
+            <a class="btn" href="#/imprimir/${p.id}">${icone('baixar')} Ver e baixar</a>
           </li>`).join('')}</ul>
       </details>` : ''}`;
 }

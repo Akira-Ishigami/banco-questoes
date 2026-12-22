@@ -199,9 +199,9 @@ export async function telaRevisao(el) {
           } else {
             const p = provas.find((x) => x.id === id);
             if (aprovar) {
-              if (!(await confirmar('Aprovar prova', `Aprovar <strong>${esc(p.titulo)}</strong>? Ela vai para a fila de impressão da direção.`, 'Aprovar', 'btn-caneta'))) return;
+              if (!(await confirmar('Aprovar prova', `Aprovar <strong>${esc(p.titulo)}</strong>? Depois disso o professor pode gerar a avaliação final.`, 'Aprovar', 'btn-caneta'))) return;
               await api.post(`/provas/${id}/revisar`, { decisao: 'aprovar' });
-              feito = 'Prova aprovada. Ela foi para a fila de impressão.';
+              feito = 'Prova aprovada. O professor já pode gerar a avaliação final.';
             } else {
               const c = await pedirTexto('Devolver para ajuste', 'O que o professor precisa ajustar?', { obrigatorio: true, textoOk: 'Devolver', classe: 'btn-caneta' });
               if (!c) return;

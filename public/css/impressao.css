@@ -101,3 +101,16 @@
   .folha:last-child { break-after: auto; }
   .marca-dagua { color: rgba(0, 0, 0, .08); }
 }
+
+/* avaliação adaptada: mais espaço entre as linhas e entre as questões */
+.folhas-espacadas .corpo-prova { line-height: 1.85; }
+.folhas-espacadas .q-prova { margin-bottom: 10mm; }
+.folhas-espacadas .q-alts li { margin: 2.5mm 0; }
+.folhas-espacadas .q-linhas div { height: 11mm; }
+
+/* gabarito do professor: resposta esperada e critérios das discursivas */
+.gab-rubricas { margin-top: 6mm; border-top: 1px solid #000; padding-top: 3mm; }
+.gab-rubricas h3 { font-size: 1em; margin: 0 0 2mm; }
+.gab-rubrica { break-inside: avoid; margin-bottom: 3mm; }
+.gab-rubrica .conteudo-rico p { margin: 0 0 .3em; }
+.gab-rubrica img { max-width: 100%; }

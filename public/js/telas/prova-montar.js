@@ -4,7 +4,7 @@ import { api } from '../api.js';
 import { esc, $, $$, toast, erro, confirmar, pedirTexto, textoPuro } from '../ui.js';
 import {
   estado, badge, nomeDisciplina, nomeAssunto, montagem, disciplinasAtivas, assuntosDa, TIPOS_PROVA, DIFICULDADE,
-  fmtValor, numValor, somaValores, rotuloPontos, pode,
+  fmtValor, numValor, somaValores, rotuloPontos, pode, RECURSOS_ADAPTACAO,
 } from '../estado.js';
 import { ir } from '../nav.js';
 import { candidatas, sortearProva, sortearSubstituta } from '../sorteio.js';
@@ -489,12 +489,23 @@ export async function telaProvaEditor(el) {
   }
   // valor total digitado pelo professor x calculado (soma dos valores)
   if (d.valorTotalAuto === undefined) d.valorTotalAuto = !String(d.valorTotal || '').trim();
+  // avaliação adaptada (AEE / inclusão)
+  d.adaptada = !!d.adaptada;
+  const adp = { publico: '', recursos: [], observacoes: '', ...(d.adaptacao || {}) };
+  adp.recursos = Array.isArray(adp.recursos) ? adp.recursos.filter((r) => RECURSOS_ADAPTACAO[r]) : [];
+  d.adaptacao = d.adaptada ? adp : null;
+  // bimestre / etapa: os períodos do calendário da escola (se houver); senão, texto livre
+  const periodos = (estado.calendario || []).map((c) => c.nome).filter(Boolean);
+  const campoBimestre = periodos.length
+    ? `<select data-k="bimestre"><option value="">Escolha…</option>
+        ${[...periodos, ...(d.bimestre && !periodos.includes(d.bimestre) ? [d.bimestre] : [])].map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('')}</select>`
+    : `<input type="text" data-k="bimestre" placeholder="Ex.: 2º bimestre" value="${esc(d.bimestre || '')}">`;
 
   el.innerHTML = `
     <div class="editor-prova">
     <div class="cabecalho-pagina topo-prova">
       <div class="topo-texto">
-        <p class="sobretitulo">${m.provaId ? 'Editando a prova' : 'Prova em montagem'}</p>
+        <p class="sobretitulo">${m.provaId ? 'Editando a prova' : 'Prova em montagem'} <span class="etiqueta etiqueta-aee ${d.adaptada ? '' : 'oculto'}" id="ed-aee">Adaptada (AEE)</span></p>
         <h1 id="ed-titulo"></h1>
         <p id="ed-para-quem"></p>
       </div>
@@ -505,11 +516,14 @@ export async function telaProvaEditor(el) {
             <small class="menu-grupo">Questões</small>
             <button type="button" class="btn" id="ressortear">${icone('dado')} Sortear tudo de novo</button>
             <button type="button" class="btn" id="embaralhar">${icone('trocar')} Embaralhar a ordem</button>
+            <button type="button" class="btn" id="ordem-dificuldade">${icone('baixo')} Organizar por dificuldade (fácil → difícil)</button>
+            <button type="button" class="btn" id="ordem-assunto">${icone('camadas')} Organizar por assunto</button>
             <small class="menu-grupo">Pontos</small>
             <button type="button" class="btn" id="usar-valores">Usar os pontos de cada questão</button>
             <button type="button" class="btn" id="distribuir">Dividir os pontos igualmente</button>
             <small class="menu-grupo">Prova</small>
             <button type="button" class="btn" id="abrir-opcoes">${icone('lapis')} Mudar nome, turma e folha</button>
+            <button type="button" class="btn" id="abrir-aee">${icone('usuarios')} Avaliação adaptada (AEE)</button>
             <button type="button" class="btn" id="previa">${icone('impressora')} Salvar e ver como fica no papel</button>
             <button type="button" class="btn btn-perigo" id="descartar">${icone('fechar')} ${m.provaId ? 'Cancelar as mudanças' : 'Descartar esta prova'}</button>
           </div>
@@ -531,7 +545,7 @@ export async function telaProvaEditor(el) {
 
     <div class="card card-opcoes">
       <details class="mais-opcoes" id="mais-opcoes">
-        <summary>Mais opções <small>nome, turma, cabeçalho da folha e impressão</small></summary>
+        <summary>Mais opções <small>nome, turma, cabeçalho da folha, adaptação e impressão</small></summary>
 
         <section class="grupo-opcoes" id="grupo-nome">
           <h3>Nome e turma</h3>
@@ -552,12 +566,26 @@ export async function telaProvaEditor(el) {
         <section class="grupo-opcoes">
           <h3>Cabeçalho da folha</h3>
           <div class="grade">
-            <label class="campo"><span>Bimestre / etapa</span><input type="text" data-k="bimestre" placeholder="Ex.: 2º bimestre" value="${esc(d.bimestre || '')}"></label>
+            <label class="campo"><span>Bimestre / etapa</span>${campoBimestre}</label>
             <label class="campo"><span>Data da prova</span><input type="date" data-k="data" value="${esc(d.data || '')}"></label>
             <label class="campo"><span>A prova vale (pontos)</span><input type="text" inputmode="decimal" data-k="valorTotal" placeholder="Soma das questões" value="${esc(d.valorTotalAuto ? '' : d.valorTotal || '')}"></label>
           </div>
           <label class="campo"><span>Conteúdo</span><input type="text" data-k="conteudo" placeholder="Se deixar vazio, usa os assuntos das questões" value="${esc(d.conteudo || '')}"></label>
           <label class="campo"><span>Recado para o aluno</span><textarea data-k="instrucoes" rows="2" placeholder="Se deixar vazio: Leia com atenção as questões antes de responder e marque a opção correta em cada questão.">${esc(d.instrucoes || '')}</textarea></label>
+        </section>
+
+        <section class="grupo-opcoes grupo-aee" id="grupo-aee">
+          <h3>Avaliação adaptada (AEE / inclusão)</h3>
+          <label class="check"><input type="checkbox" id="aee-marcar" ${d.adaptada ? 'checked' : ''}> Esta é uma avaliação adaptada</label>
+          <div id="aee-campos" class="${d.adaptada ? '' : 'oculto'}">
+            <label class="campo"><span>Para quem</span><input type="text" id="aee-publico" maxlength="200" placeholder="Ex.: estudantes com baixa visão" value="${esc(adp.publico)}"></label>
+            <fieldset class="grupo-escolha"><legend>Recursos</legend>
+              <div class="checks-coluna" id="aee-recursos">
+                ${Object.entries(RECURSOS_ADAPTACAO).map(([k, r]) => `<label class="check"><input type="checkbox" value="${k}" ${adp.recursos.includes(k) ? 'checked' : ''}> ${esc(r)}</label>`).join('')}
+              </div>
+            </fieldset>
+            <label class="campo"><span>Observações <small class="suave">(se quiser)</small></span><textarea id="aee-obs" rows="2" maxlength="1000" placeholder="Ex.: ler as questões em voz alta; aplicar em sala separada">${esc(adp.observacoes)}</textarea></label>
+          </div>
         </section>
 
         <section class="grupo-opcoes">
@@ -566,7 +594,7 @@ export async function telaProvaEditor(el) {
             <label class="campo"><span>Quantas cópias</span><input type="number" min="0" inputmode="numeric" data-k="copias" value="${esc(d.copias || '')}" placeholder="Nº de alunos"></label>
             <label class="campo"><span>Versões da prova</span><select data-o="versoes">${[1, 2, 3, 4].map((n) => `<option value="${n}">${n === 1 ? 'Uma só' : n + ' versões (' + 'ABCD'.slice(0, n).split('').join(', ') + ')'}</option>`).join('')}</select></label>
             <label class="campo"><span>Colunas</span><select data-o="colunas"><option value="1">1 coluna</option><option value="2">2 colunas</option></select></label>
-            <label class="campo"><span>Tamanho da letra</span><select data-o="fonte">${[11, 12, 13, 14].map((n) => `<option value="${n}">${n}${n === 12 ? ' (normal)' : ''}</option>`).join('')}</select></label>
+            <label class="campo"><span>Tamanho da letra</span><select data-o="fonte">${[11, 12, 13, 14, 16, 18].map((n) => `<option value="${n}">${n}${{ 12: ' (normal)', 16: ' (letra grande)', 18: ' (letra bem grande)' }[n] || ''}</option>`).join('')}</select></label>
           </div>
           <div class="checks-coluna">
             <label class="check"><input type="checkbox" data-o="embaralharAlternativas"> Embaralhar as alternativas em cada versão</label>
@@ -618,6 +646,33 @@ export async function telaProvaEditor(el) {
     else c.value = String(d.opcoes[k]);
     c.addEventListener('change', () => { d.opcoes[k] = c.type === 'checkbox' ? c.checked : Number(c.value); salvarLocal(); });
   });
+
+  // ---------------- avaliação adaptada (AEE) ----------------
+  const aeeCampos = $('#aee-campos', el);
+  $('#aee-marcar', el).onchange = (e) => {
+    d.adaptada = e.target.checked;
+    d.adaptacao = d.adaptada ? adp : null;
+    aeeCampos.classList.toggle('oculto', !d.adaptada);
+    $('#ed-aee', el).classList.toggle('oculto', !d.adaptada);
+    salvarLocal();
+  };
+  $('#aee-publico', el).oninput = (e) => { adp.publico = e.target.value; salvarLocal(); };
+  $('#aee-obs', el).oninput = (e) => { adp.observacoes = e.target.value; salvarLocal(); };
+  $('#aee-recursos', el).onchange = (e) => {
+    adp.recursos = $$('#aee-recursos input:checked', el).map((c) => c.value);
+    // letra ampliada: sugere 16 pt (se a letra estiver menor)
+    if (e.target.value === 'fonte_ampliada' && e.target.checked && d.opcoes.fonte < 16) {
+      d.opcoes.fonte = 16;
+      $('[data-o="fonte"]', el).value = '16';
+      toast('Tamanho da letra mudou para 16 (letra grande).', 'ok');
+    }
+    salvarLocal();
+  };
+  function abrirAee() {
+    opcoes.open = true;
+    $('#grupo-aee', el).scrollIntoView({ block: 'start', behavior: 'smooth' });
+    $('#aee-marcar', el).focus({ preventScroll: true });
+  }
 
   // soma dos valores x valor total da prova, em frase simples
   function desenharSoma() {
@@ -733,6 +788,7 @@ export async function telaProvaEditor(el) {
     t.focus({ preventScroll: true });
   }
   $('#abrir-opcoes', el).onclick = doMenu(abrirOpcoes);
+  $('#abrir-aee', el).onclick = doMenu(abrirAee);
 
   async function ressortear() {
     if (faltando(d).filter((x) => x !== 'turma').length) { abrirOpcoes(); return toast('Escolha disciplina, série e dificuldade para o sistema sortear.', 'erro'); }
@@ -804,6 +860,31 @@ export async function telaProvaEditor(el) {
     desenharItens();
     toast('Ordem das questões embaralhada.', 'ok');
   });
+  // organizar: reordena; quando empata, mantém a ordem atual (questão indisponível vai para o fim)
+  function organizar(chave, msg) {
+    if (m.itens.length < 2) return toast('A prova precisa de pelo menos 2 questões para organizar.', 'erro');
+    const pos = new Map(m.itens.map((it, i) => [it, i]));
+    m.itens.sort((a, b) => {
+      const ka = chave(porId[a.questaoId]);
+      const kb = chave(porId[b.questaoId]);
+      for (let i = 0; i < ka.length; i++) {
+        const c = typeof ka[i] === 'string' ? ka[i].localeCompare(kb[i], 'pt-BR') : ka[i] - kb[i];
+        if (c) return c;
+      }
+      return pos.get(a) - pos.get(b);
+    });
+    salvarLocal();
+    desenharItens();
+    toast(msg, 'ok');
+  }
+  const nivel = (q) => (q ? Number(q.dificuldade) || 2 : 9);
+  $('#ordem-dificuldade', el).onclick = doMenu(() => organizar((q) => [nivel(q)], 'Questões organizadas da mais fácil para a mais difícil.'));
+  // por assunto (ordem alfabética; sem assunto no fim) e, dentro de cada assunto, da mais fácil para a mais difícil
+  $('#ordem-assunto', el).onclick = doMenu(() => organizar((q) => {
+    const assunto = q && q.assuntoId ? nomeAssunto(q.assuntoId) : '';
+    return [q ? (assunto ? 0 : 1) : 2, assunto, nivel(q)];
+  }, 'Questões organizadas por assunto.'));
+
   $('#descartar', el).onclick = doMenu(async () => {
     if (!(await confirmar(m.provaId ? 'Cancelar as mudanças' : 'Descartar esta prova', m.provaId ? 'Desfazer as mudanças que ainda não foram salvas nesta prova?' : 'Jogar fora a prova em montagem e as questões escolhidas?', m.provaId ? 'Cancelar mudanças' : 'Descartar', 'btn-caneta'))) return;
     const voltar = m.provaId;
@@ -819,7 +900,7 @@ export async function telaProvaEditor(el) {
       abrirOpcoes();
       throw new Error('Falta preencher: ' + juntarE(f) + '.');
     }
-    const corpo = { ...d, itens: m.itens };
+    const corpo = { ...d, adaptada: !!d.adaptada, adaptacao: d.adaptada ? { ...adp } : null, origemId: d.origemId || '', itens: m.itens };
     const p = m.provaId ? await api.put('/provas/' + m.provaId, corpo) : await api.post('/provas', corpo);
     if (p.questoesRemovidas) toast(`${p.questoesRemovidas === 1 ? '1 questão saiu' : p.questoesRemovidas + ' questões saíram'} da prova: não está aprovada ou não existe mais.`, 'erro');
     montagem.limpar();
@@ -839,7 +920,7 @@ export async function telaProvaEditor(el) {
         <span class="ico">${icone('checkCirculo', { tamanho: '64' })}</span>
         <h2 tabindex="-1">${enviada ? 'Prova mandada para a coordenação' : 'Prova salva'}</h2>
         <p>${enviada
-    ? 'Agora a coordenação vai conferir a prova. Quando ela for aprovada, fica pronta para imprimir. Se precisar de ajuste, ela volta para você em “' + minhasProvas + '”.'
+    ? 'Agora a coordenação vai conferir a prova. Quando ela for aprovada, você gera a avaliação final (prova, cartão-resposta e gabarito). Se precisar de ajuste, ela volta para você em “' + minhasProvas + '”.'
     : 'Ela ficou guardada como rascunho em “' + minhasProvas + '”. Quando terminar, abra a prova e mande para a coordenação.'}</p>
         <p class="nome-salvo"><b>${esc(p.titulo)}</b><br><small>${esc(paraQuem(p))}</small></p>
         <div class="flex">

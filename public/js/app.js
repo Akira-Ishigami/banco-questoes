@@ -14,6 +14,7 @@ import { telaRevisao } from './telas/revisao.js';
 import { telaImpressao, telaFilaImpressao } from './telas/impressao.js';
 import { telaUsuarios, telaConfig } from './telas/admin.js';
 import { telaTutorial } from './telas/tutorial.js';
+import { telaAcompanhamento } from './telas/acompanhamento.js';
 import { assistente } from './assistente.js';
 
 const app = document.getElementById('app');
@@ -30,7 +31,8 @@ const ROTAS = [
   { re: /^\/provas\/([\w-]+)$/, tela: telaProvaDetalhe, titulo: 'Prova' },
   { re: /^\/imprimir\/([\w-]+)$/, tela: telaImpressao, semLayout: true, titulo: 'Impressão' },
   { re: /^\/revisao$/, tela: telaRevisao, titulo: 'Revisar' },
-  { re: /^\/impressao$/, tela: telaFilaImpressao, perm: 'provas.imprimir', titulo: 'Imprimir provas' },
+  { re: /^\/impressao$/, tela: telaFilaImpressao, perm: 'provas.imprimir', titulo: 'Avaliações prontas' },
+  { re: /^\/acompanhamento$/, tela: telaAcompanhamento, perm: 'relatorios.ver', titulo: 'Acompanhamento' },
   { re: /^\/usuarios$/, tela: telaUsuarios, perm: 'usuarios.gerenciar', titulo: 'Usuários' },
   { re: /^\/config$/, tela: telaConfig, titulo: 'Configurações' },
   { re: /^\/conta$/, tela: telaConta, titulo: 'Minha conta' },
@@ -106,16 +108,19 @@ function itensMenu() {
     montar: pode('provas.criar') && { href: '#/provas/montar', rotulo: 'Prova em montagem', icone: 'lista', id: 'montar', soComItens: true, grupo: 'gerador' },
     provas: temProvas && { href: '#/provas', rotulo: pode('provas.ver_todas') ? 'Provas da escola' : 'Minhas provas', icone: 'entrada', grupo: 'gerador' },
     revisar: (pode('questoes.revisar') || pode('provas.revisar')) && { href: '#/revisao', rotulo: 'Revisar', icone: 'checkCirculo', id: 'revisao' },
-    imprimir: pode('provas.imprimir') && { href: '#/impressao', rotulo: 'Imprimir', icone: 'impressora', id: 'impressao' },
+    imprimir: pode('provas.imprimir') && { href: '#/impressao', rotulo: 'Avaliações prontas', icone: 'impressora', id: 'impressao' },
+    acompanhar: pode('relatorios.ver') && { href: '#/acompanhamento', rotulo: 'Acompanhamento', icone: 'lista' },
     usuarios: pode('usuarios.gerenciar') && { href: '#/usuarios', rotulo: 'Usuários', icone: 'usuarios' },
-    config: (pode('config.gerenciar') || pode('dados.backup')) && { href: '#/config', rotulo: 'Configurações', icone: 'escola' },
+    config: (pode('config.gerenciar') || pode('config.ver') || pode('dados.backup')) && { href: '#/config', rotulo: 'Configurações', icone: 'escola' },
     ajuda: { href: '#/tutorial', rotulo: 'Ajuda', icone: 'ajuda' },
   };
   const ordem = {
-    professor: ['inicio', 'enviar', 'minhas', 'banco', 'nova', 'montar', 'provas', 'revisar', 'imprimir', 'usuarios', 'config', 'ajuda'],
-    supervisao: ['inicio', 'revisar', 'banco', 'enviar', 'minhas', 'nova', 'montar', 'provas', 'imprimir', 'usuarios', 'config', 'ajuda'],
-    // a direção cria pouco: cadastro de questões e montagem de provas ficam acessíveis pelo banco
-    direcao: ['inicio', 'imprimir', 'revisar', 'banco', 'provas', 'usuarios', 'config', 'ajuda'],
+    // professor: inclui questões, organiza e gera as avaliações
+    professor: ['inicio', 'enviar', 'minhas', 'banco', 'nova', 'montar', 'provas', 'revisar', 'acompanhar', 'imprimir', 'usuarios', 'config', 'ajuda'],
+    // coordenação: revisa, acompanha as entregas e cuida do banco de questões
+    supervisao: ['inicio', 'revisar', 'acompanhar', 'banco', 'enviar', 'minhas', 'nova', 'montar', 'provas', 'imprimir', 'usuarios', 'config', 'ajuda'],
+    // direção: visão geral, acessos e configurações
+    direcao: ['inicio', 'acompanhar', 'revisar', 'banco', 'provas', 'imprimir', 'usuarios', 'config', 'ajuda'],
   }[estado.eu.perfil] || Object.keys(itens);
   return ordem.map((k) => itens[k]).filter(Boolean);
 }
@@ -326,19 +331,24 @@ async function telaPainel(el) {
   const gerador = []; // área "Gerador de provas"
   let revisarHtml = '';
   if (eu.perfil === 'direcao') {
-    if (pode('provas.imprimir')) acoes.push(botao('#/impressao', 'impressora', 'Imprimir provas', r.filaImpressao ? plural(r.filaImpressao, 'prova esperando', 'provas esperando') : 'Nenhuma prova esperando', r.filaImpressao));
-    if (pode('provas.ver_todas')) acoes.push(botao('#/provas', 'entrada', 'Provas da escola', 'Ver todas as provas'));
+    if (pode('relatorios.ver')) acoes.push(botao('#/acompanhamento', 'lista', 'Acompanhamento', 'Avaliações por turma e cumprimento do calendário'));
+    if (pode('provas.imprimir')) acoes.push(botao('#/impressao', 'impressora', 'Avaliações prontas', r.filaImpressao ? plural(r.filaImpressao, 'avaliação aprovada', 'avaliações aprovadas') : 'Nenhuma avaliação aprovada', r.filaImpressao));
+    if (pode('provas.ver_todas')) acoes.push(botao('#/provas', 'entrada', 'Provas da escola', 'Consultar todas as avaliações'));
     if (pode('usuarios.gerenciar')) acoes.push(botao('#/usuarios', 'usuarios', 'Usuários', 'Professores e senhas'));
     if (pode('config.gerenciar')) acoes.push(botao('#/config', 'escola', 'Configurações', 'Escola, cabeçalho, séries'));
   } else {
     const revisar = r.questoesEmRevisao + r.provasEmRevisao;
-    if (pode('questoes.revisar') || pode('provas.revisar')) revisarHtml = `<div class="acoes-grandes painel-revisar">${botao('#/revisao', 'checkCirculo', 'Revisar', revisar ? plural(revisar, 'item esperando', 'itens esperando') : 'Nada esperando revisão', revisar)}</div>`;
+    const gestao = [];
+    if (pode('questoes.revisar') || pode('provas.revisar')) gestao.push(botao('#/revisao', 'checkCirculo', 'Revisar', revisar ? plural(revisar, 'item esperando', 'itens esperando') : 'Nada esperando revisão', revisar));
+    if (pode('relatorios.ver')) gestao.push(botao('#/acompanhamento', 'lista', 'Acompanhamento', 'Entregas por professor e turma, prazos e adaptações'));
+    if (gestao.length) revisarHtml = `<div class="acoes-grandes painel-revisar">${gestao.join('')}</div>`;
     if (pode('questoes.criar')) acoes.push(botao('#/banco?escopo=minhas', 'lapis', 'Minhas questões', r.minhasDevolvidas ? plural(r.minhasDevolvidas, 'precisa de ajuste', 'precisam de ajuste') : plural(r.minhasQuestoes, 'questão', 'questões'), r.minhasDevolvidas));
     acoes.push(botao('#/banco', 'camadas', 'Ver o banco de questões', 'As questões aprovadas da escola'));
     if (pode('provas.criar')) gerador.push(m.itens.length
       ? botao('#/provas/montar', 'lista', 'Continuar a prova', plural(m.itens.length, 'questão escolhida', 'questões escolhidas'))
       : botao('#/provas/nova', 'mais', 'Gerar prova', 'O sistema sorteia do banco ou você escolhe'));
-    if (pode('provas.criar') || pode('provas.ver_todas')) gerador.push(botao('#/provas', 'entrada', pode('provas.ver_todas') ? 'Provas da escola' : 'Minhas provas', 'Ver, imprimir e acompanhar'));
+    if (r.prontasParaGerar) gerador.push(botao('#/provas', 'impressora', 'Gerar avaliações aprovadas', plural(r.prontasParaGerar, 'pronta para gerar', 'prontas para gerar'), r.prontasParaGerar));
+    if (pode('provas.criar') || pode('provas.ver_todas')) gerador.push(botao('#/provas', 'entrada', pode('provas.ver_todas') ? 'Provas da escola' : 'Minhas provas', pode('provas.gerar') ? 'Ver, gerar e acompanhar' : 'Ver e acompanhar'));
   }
   // atalhos para os outros tipos (simulado, reforço…): todos usam o mesmo banco de questões
   const outrosTipos = pode('provas.criar') && !m.itens.length ? TIPOS_PROVA.filter((t) => t !== 'Prova') : [];

@@ -178,3 +178,9 @@
 }
 .bloco-bncc-prova > summary { flex-wrap: nowrap; align-items: baseline; }
 .bloco-bncc-prova .sum-texto { flex: 1; min-width: 0; }
+
+/* avaliação adaptada (AEE) no editor da prova */
+.grupo-aee > .check { display: flex; font-weight: 650; margin-bottom: 12px; }
+.grupo-aee #aee-campos { padding: 12px 14px; border-left: 4px solid var(--verde); background: var(--papel); border-radius: calc(var(--raio) - 4px); }
+.grupo-aee #aee-campos .campo:last-child { margin-bottom: 0; }
+.sobretitulo .etiqueta-aee { margin-left: 6px; }

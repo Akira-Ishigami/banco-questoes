@@ -121,16 +121,16 @@ Recomenda-se configurar, nesta ordem: **Configurações › Escola e cabeçalho*
 
 ## Perfis e permissões
 
-Configuração padrão (ajustável pela direção em *Configurações › Permissões por perfil*):
+O **Professor** é quem usa o gerador no dia a dia: inclui as questões, monta e **gera** a avaliação pronta. A **Coordenação** revisa, aprova e acompanha. A **Direção** configura e consulta. Padrão (ajustável pela direção em *Configurações › Quem pode fazer o quê*):
 
-| Ação | Professor(a) | Supervisão | Direção |
-|---|:---:|:---:|:---:|
-| Cadastrar questões | ✔ | ✔ | ✔ |
-| Montar provas | ✔ | ✔ | ✔ |
-| Aprovar ou devolver questões e provas | | ✔ | ✔ |
-| Editar questões de outros usuários | | ✔ | ✔ |
-| Imprimir provas aprovadas | | | ✔ |
-| Usuários, configurações e backup | | | ✔ |
+| Ação no gerador | Professor | Coordenação | Direção |
+|---|---|---|---|
+| Definir cabeçalho, prazos (calendário) e acessos | — | Consulta | Configura |
+| Incluir questões, pesos, habilidades e gabarito (ou rubrica) | Executa | Orienta (revisa e cuida do banco) | — |
+| Organizar a avaliação: ordem, versões A/B e adaptações (AEE) | Executa | Acompanha | — |
+| Revisar e liberar para aplicação | Ajusta se pedido | Revisa / aprova | Consulta |
+| Gerar a avaliação final (impressão/PDF, cartão-resposta, gabarito) | Executa (as suas) | Pode ver e baixar | Consulta |
+| Histórico e relatórios | Das suas avaliações | Acompanhamento da escola | Visão geral |
 
 A direção sempre mantém o acesso a usuários e configurações, para que o sistema não fique sem administrador.
 

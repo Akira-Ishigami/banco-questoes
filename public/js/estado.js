@@ -11,16 +11,30 @@ export async function carregarBootstrap() {
 }
 
 export const pode = (perm) => !!estado.eu && estado.eu.permissoes.includes(perm);
+// quem pode gerar a versão final (impressão/PDF, cartão-resposta e gabarito) de uma avaliação aprovada:
+// a coordenação (qualquer uma) ou o professor autor (as próprias) — mesma regra do servidor
+export const podeGerarProva = (p) => !!p && ['aprovada', 'impressa'].includes(p.status)
+  && (pode('provas.imprimir') || (!!estado.eu && p.autorId === estado.eu.id && pode('provas.gerar')));
 export const nomeDisciplina = (id) => (estado.disciplinas.find((d) => d.id === id) || {}).nome || '—';
 export const nomeAssunto = (id) => (estado.assuntos.find((a) => a.id === id) || {}).nome || '';
 export const nomeUsuario = (id) => (estado.usuarios.find((u) => u.id === id) || {}).nome || '—';
 export const disciplinasAtivas = () => estado.disciplinas.filter((d) => d.ativo !== false).sort((a, b) => a.nome.localeCompare(b.nome));
 export const assuntosDa = (discId) => estado.assuntos.filter((a) => a.disciplinaId === discId).sort((a, b) => a.nome.localeCompare(b.nome));
 
-export const STATUS = { rascunho: 'Rascunho', em_revisao: 'Em revisão', aprovada: 'Aprovada', devolvida: 'Devolvida', impressa: 'Impressa' };
+export const STATUS = { rascunho: 'Rascunho', em_revisao: 'Em revisão', aprovada: 'Aprovada', devolvida: 'Devolvida', impressa: 'Gerada' };
 export const DIFICULDADE = { 1: 'Fácil', 2: 'Média', 3: 'Difícil' };
 export const DIFICULDADE_PROVA = { 1: 'Fácil', 2: 'Média', 3: 'Difícil', mista: 'Mista (fáceis, médias e difíceis)' };
 export const ORIGENS = ['Autoral', 'Livro didático', 'ENEM', 'Vestibular', 'Olimpíada', 'Concurso', 'Prova Brasil/SAEB', 'Outra'];
+// recursos da avaliação adaptada (AEE / inclusão): chave -> rótulo (mesmas chaves aceitas pelo servidor)
+export const RECURSOS_ADAPTACAO = {
+  fonte_ampliada: 'Letra ampliada',
+  espacamento: 'Mais espaço entre as linhas',
+  menos_alternativas: 'Menos alternativas',
+  enunciado_simplificado: 'Enunciados mais simples',
+  imagens_descritas: 'Imagens descritas',
+  ledor: 'Com ledor',
+  tempo_estendido: 'Tempo estendido',
+};
 export const TIPOS_PROVA = ['Prova', 'Simulado', 'Recuperação', 'Reforço', 'Lista de exercícios', 'Atividade', 'Trabalho'];
 
 // ---------- fonte da prova impressa (configurada pela escola) ----------
@@ -81,7 +95,7 @@ export function cartaoQuestao(q, { numero = '', gabarito = true, acoes = '', mos
       : `<ol class="alternativas">${q.alternativas.map((a, i) => `<li class="${a.correta ? 'correta' : ''}"><span class="letra">${LETRAS[i]})</span><span>${esc(a.texto)}</span></li>`).join('')}</ol>`;
   const gab = q.tipo === 'discursiva'
     ? (textoPuro(q.respostaEsperada)
-      ? `<div class="gabarito-box"><span class="rotulo">Resposta esperada:</span> <div class="conteudo-rico">${sanitizar(q.respostaEsperada)}</div></div>`
+      ? `<div class="gabarito-box"><span class="rotulo">Resposta esperada e critérios de correção:</span> <div class="conteudo-rico">${sanitizar(q.respostaEsperada)}</div></div>`
       : `<p class="mt"><span class="etiqueta">${icone('lapis')} Discursiva · ${q.linhas || 5} linhas · correção pelo professor</span></p>`)
     : q.resolucao ? `<div class="gabarito-box"><span class="rotulo">Resolução:</span> ${esc(q.resolucao)}</div>` : '';
   return `

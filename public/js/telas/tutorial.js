@@ -85,13 +85,50 @@ const TAREFAS = {
     ],
     tela: '#/banco?escopo=todas', perm: 'questoes.revisar',
   },
-  imprimir: {
-    icone: 'impressora', titulo: 'Imprimir provas', apoio: 'As provas aprovadas esperam por você.',
+  gerar: {
+    icone: 'impressora', titulo: 'Gerar a avaliação aprovada', apoio: 'Depois que a coordenação aprova, você gera a versão final.',
     passos: [
-      'Abra <b>Imprimir</b>. As provas aparecem pela data em que serão aplicadas.',
-      'Clique em <b>Imprimir</b> na prova e escolha o que sai: a prova, o cartão-resposta ou o gabarito do professor.',
-      'Para gerar um PDF, escolha <b>Salvar como PDF</b> na janela de impressão.',
-      'Depois de imprimir, confirme para a prova sair da lista.',
+      'Abra <b>Minhas provas</b> e clique na avaliação que está como <b>Pronta para gerar</b>.',
+      'Clique no botão verde <b>Gerar avaliação</b>.',
+      'Escolha o que sai: a prova, o cartão-resposta ou o gabarito. Para ter um PDF, escolha <b>Salvar como PDF</b> na janela de impressão.',
+      'Confirme no fim: a avaliação passa a aparecer como <b>Gerada</b>.',
+    ],
+    tela: '#/provas', perm: 'provas.gerar',
+  },
+  adaptada: {
+    icone: 'usuarios', titulo: 'Fazer a versão adaptada (AEE)', apoio: 'Para estudantes que precisam de apoio.',
+    passos: [
+      'Abra a avaliação em <b>Minhas provas</b> e, em <b>Mais</b>, clique em <b>Criar versão adaptada (AEE)</b>.',
+      'A cópia já vem com letra maior e mais espaço. Troque as questões por outras mais simples, se precisar.',
+      'Em <b>Mais</b> da prova, diga para quem é e marque os recursos (ledor, tempo estendido…).',
+      'Mande para a coordenação como qualquer outra avaliação.',
+    ],
+    tela: '#/provas', perm: 'provas.criar',
+  },
+  acompanhar: {
+    icone: 'lista', titulo: 'Acompanhar as entregas', apoio: 'Quem já entregou, quem está atrasado e as adaptações.',
+    passos: [
+      'Abra <b>Acompanhamento</b> e escolha o bimestre.',
+      'Veja os números do período: aprovadas no prazo, com a coordenação, precisam de ajuste e atrasadas.',
+      'Mais abaixo: cada professor, cada turma e as avaliações adaptadas (AEE).',
+    ],
+    tela: '#/acompanhamento', perm: 'relatorios.ver',
+  },
+  calendario: {
+    icone: 'escola', titulo: 'Definir o calendário e os prazos', apoio: 'Bimestres e a data-limite de cada um.',
+    passos: [
+      'Abra <b>Configurações</b>, na aba <b>Calendário</b>.',
+      'Para cada bimestre, escolha o início, o fim e o <b>prazo de entrega</b> das avaliações.',
+      'Clique no botão verde <b>Salvar</b>. A coordenação acompanha as entregas por esse prazo.',
+    ],
+    tela: '#/config', perm: 'config.gerenciar',
+  },
+  imprimir: {
+    icone: 'impressora', titulo: 'Baixar avaliações aprovadas', apoio: 'Todas as avaliações prontas da escola.',
+    passos: [
+      'Abra <b>Avaliações prontas</b>. Elas aparecem pela data em que serão aplicadas.',
+      'Clique na avaliação e escolha o que sai: a prova, o cartão-resposta ou o gabarito.',
+      'Para ter um PDF, escolha <b>Salvar como PDF</b> na janela de impressão.',
     ],
     tela: '#/impressao', perm: 'provas.imprimir',
   },
@@ -125,7 +162,7 @@ const TAREFAS = {
     tela: '#/config', perm: 'dados.backup',
   },
   permissoes: {
-    icone: 'chave', titulo: 'Mudar quem pode fazer o quê', apoio: 'Ex.: deixar o professor imprimir as provas dele.',
+    icone: 'chave', titulo: 'Mudar quem pode fazer o quê', apoio: 'Ex.: deixar a coordenação também incluir questões.',
     passos: [
       'Abra <b>Configurações</b>, na aba <b>Quem pode fazer o quê</b>.',
       'Marque ou desmarque o que cada grupo pode fazer.',
@@ -137,9 +174,12 @@ const TAREFAS = {
 
 // tarefas do dia a dia de cada perfil (na ordem de uso)
 const DO_PERFIL = {
-  professor: ['enviar', 'escrever', 'prova', 'corrigir', 'minhasProvas'],
-  supervisao: ['revisarQuestoes', 'revisarProvas', 'todasQuestoes', 'prova'],
-  direcao: ['imprimir', 'cadastrar', 'cabecalho', 'copia', 'permissoes'],
+  // professor: inclui, organiza e gera
+  professor: ['enviar', 'escrever', 'prova', 'corrigir', 'minhasProvas', 'gerar', 'adaptada'],
+  // coordenação: revisa, acompanha e cuida do banco
+  supervisao: ['revisarQuestoes', 'revisarProvas', 'acompanhar', 'todasQuestoes', 'imprimir'],
+  // direção: configura e consulta
+  direcao: ['acompanhar', 'calendario', 'cadastrar', 'cabecalho', 'copia', 'permissoes'],
 };
 
 // links antigos "?passo=..." continuam funcionando

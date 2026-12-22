@@ -14,7 +14,7 @@ const POR_PAGINA = 20;
 const filtrosSalvos = {}; // mantém filtros ao voltar para a tela (por escopo)
 
 // Situação em palavras do dia a dia (quem escreveu vê "com a coordenação"; quem revisa vê "esperando revisão")
-const SITUACAO = { rascunho: 'Rascunho', em_revisao: 'Com a coordenação', aprovada: 'Aprovada', devolvida: 'Precisa de ajuste', impressa: 'Impressa' };
+const SITUACAO = { rascunho: 'Rascunho', em_revisao: 'Com a coordenação', aprovada: 'Aprovada', devolvida: 'Precisa de ajuste', impressa: 'Gerada' };
 const SITUACAO_REVISOR = { ...SITUACAO, em_revisao: 'Esperando revisão', devolvida: 'Devolvida' };
 
 // Montagem manual: abre o banco já filtrado pela disciplina, série e dificuldade da prova

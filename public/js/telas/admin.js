@@ -51,6 +51,7 @@ export async function telaUsuarios(el) {
       <div class="g-pessoa-txt">
         <strong>${esc(u.nome)}${u.id === estado.eu.id ? ' <small>(você)</small>' : ''}</strong>
         <span>${esc(nomePerfil(u.perfil))}${u.disciplinas.length ? ' · ' + u.disciplinas.map((d) => esc(nomeDisciplina(d))).join(', ') : ''}</span>
+        ${(u.series || []).length ? `<span class="g-pessoa-series">Séries: ${u.series.map(esc).join(', ')}</span>` : ''}
         <small>Entra com o usuário <b>${esc(u.login)}</b>${u.assistente ? ' · assistente sempre aberto' : ''}</small>
       </div>
       <span class="status ${u.ativo ? 'st-aprovada' : 'st-rascunho'}">${u.ativo ? 'Ativo' : 'Inativo'}</span>
@@ -102,7 +103,8 @@ export async function telaUsuarios(el) {
 
   function formUsuario(u) {
     const novo = !u;
-    u = u || { nome: '', login: '', perfil: 'professor', disciplinas: [], ativo: true };
+    u = u || { nome: '', login: '', perfil: 'professor', disciplinas: [], series: [], ativo: true };
+    const seriesDele = u.series || [];
     const discs = estado.disciplinas.filter((d) => d.ativo !== false).sort((a, b) => a.nome.localeCompare(b.nome));
     const m = modal({
       titulo: novo ? 'Cadastrar pessoa' : 'Editar ' + u.nome,
@@ -125,6 +127,11 @@ export async function telaUsuarios(el) {
               ${discs.map((d) => `<label class="check"><input type="checkbox" name="disc" value="${d.id}" ${u.disciplinas.includes(d.id) ? 'checked' : ''}> ${esc(d.nome)}</label>`).join('')}
             </div>
           </fieldset>
+          <fieldset class="g-fieldset"><legend>Séries em que dá aula</legend>
+            <div class="g-checks g-checks-series">
+              ${estado.series.map((x) => `<label class="check"><input type="checkbox" name="serie" value="${esc(x)}" ${seriesDele.includes(x) ? 'checked' : ''}> ${esc(x)}</label>`).join('') || '<span class="suave">Nenhuma série cadastrada ainda (Configurações › Séries e turmas).</span>'}
+            </div>
+          </fieldset>
           <div class="g-checks-col">
             <label class="check"><input type="checkbox" name="ativo" ${u.ativo ? 'checked' : ''}> Pode entrar no sistema (ativo)</label>
             <label class="check"><input type="checkbox" name="assistente" ${u.assistente ? 'checked' : ''}> Mostrar o assistente em todas as telas (explica o que fazer e lê em voz alta)</label>
@@ -140,6 +147,7 @@ export async function telaUsuarios(el) {
             const dados = {
               nome: f.nome.value, login: f.login.value.trim(), perfil: f.perfil.value, senha: f.senha.value, ativo: f.ativo.checked, assistente: f.assistente.checked,
               disciplinas: $$('input[name=disc]:checked', f).map((c) => c.value),
+              series: $$('input[name=serie]:checked', f).map((c) => c.value),
             };
             if (novo) await api.post('/usuarios', dados);
             else await api.put('/usuarios/' + u.id, dados);
@@ -184,43 +192,49 @@ let abaConfig = null;
 
 export async function telaConfig(el) {
   ligarFecharMenus();
+  // quem tem só 'config.ver' (coordenação) abre tudo em modo consulta
+  const edita = pode('config.gerenciar');
+  const ve = edita || pode('config.ver');
   const abas = [
-    pode('config.gerenciar') && ['escola', 'Escola e cabeçalho da prova', 'Estes dados aparecem no topo de todas as provas impressas.'],
-    pode('config.gerenciar') && ['disciplinas', 'Disciplinas e assuntos', 'Aparecem quando o professor cadastra uma questão. Aqui as mudanças são salvas na hora.'],
-    pode('config.gerenciar') && ['series', 'Séries e turmas', 'Aparecem ao cadastrar questões e ao fazer provas. Escreva uma por linha.'],
-    pode('config.gerenciar') && ['permissoes', 'Quem pode fazer o quê', 'Marque o que cada grupo de pessoas pode fazer no sistema.'],
+    ve && ['escola', 'Escola e cabeçalho da prova', 'Estes dados aparecem no topo de todas as provas impressas.'],
+    ve && ['disciplinas', 'Disciplinas e assuntos', edita ? 'Aparecem quando o professor cadastra uma questão. Aqui as mudanças são salvas na hora.' : 'Aparecem quando o professor cadastra uma questão.'],
+    ve && ['series', 'Séries e turmas', edita ? 'Aparecem ao cadastrar questões e ao fazer provas. Escreva uma por linha.' : 'Aparecem ao cadastrar questões e ao fazer provas.'],
+    ve && ['calendario', 'Calendário e prazos', 'Os períodos do ano letivo (bimestres ou trimestres) e até quando as avaliações de cada um devem estar aprovadas.'],
+    ve && ['permissoes', 'Quem pode fazer o quê', edita ? 'Marque o que cada grupo de pessoas pode fazer no sistema.' : 'O que cada grupo de pessoas pode fazer no sistema.'],
     pode('dados.backup') && ['dados', 'Cópia de segurança', 'Guarde uma cópia de tudo fora deste computador. Faça isso toda semana.'],
   ].filter(Boolean);
   if (!abas.length) {
-    el.innerHTML = '<div class="vazio"><strong>Sem acesso</strong>Seu perfil não pode mudar as configurações.</div>';
+    el.innerHTML = '<div class="vazio"><strong>Sem acesso</strong>Seu perfil não pode ver as configurações.</div>';
     return;
   }
   if (!abas.some(([k]) => k === abaConfig)) abaConfig = abas[0][0];
   const atual = abas.find(([k]) => k === abaConfig);
+  const consulta = !edita && abaConfig !== 'dados';
 
   el.innerHTML = `
-    <div class="cabecalho-pagina"><div><h1>Configurações</h1><p>Escolha o que você quer mudar.</p></div></div>
+    <div class="cabecalho-pagina"><div><h1>Configurações</h1><p>${edita ? 'Escolha o que você quer mudar.' : 'Veja como o sistema está configurado.'}</p></div></div>
     <div class="abas g-abas" role="tablist">${abas.map(([k, v]) => `<button type="button" role="tab" data-aba="${k}" aria-selected="${k === abaConfig}" class="${k === abaConfig ? 'ativa' : ''}">${v}</button>`).join('')}</div>
     <p class="g-explica">${atual[2]}</p>
-    <div id="aba" role="tabpanel" aria-label="${esc(atual[1])}"></div>`;
+    ${consulta ? `<p class="aviso g-consulta">${icone('cadeado')} Somente consulta: quem altera é a direção.</p>` : ''}
+    <div id="aba" role="tabpanel" aria-label="${esc(atual[1])}" class="${consulta ? 'g-so-consulta' : ''}"></div>`;
   $$('[data-aba]', el).forEach((b) => (b.onclick = () => { abaConfig = b.dataset.aba; telaConfig(el); }));
   const alvo = $('#aba', el);
-  ({ escola: abaEscola, disciplinas: abaDisciplinas, series: abaSeries, permissoes: abaPermissoes, dados: abaDados })[abaConfig](alvo);
+  ({ escola: abaEscola, disciplinas: abaDisciplinas, series: abaSeries, calendario: abaCalendario, permissoes: abaPermissoes, dados: abaDados })[abaConfig](alvo, edita);
 }
 
-function abaEscola(el) {
+function abaEscola(el, edita) {
   const e = { ...estado.escola };
   const logoBloco = (k, rotulo) => `
     <div class="g-logo">
       <span class="rotulo">${rotulo}</span>
       <div class="g-logo-caixa"><img id="prev-${k}" src="${esc(e[k] || '')}" alt="" ${e[k] ? '' : 'hidden'}><span id="sem-${k}" class="suave" ${e[k] ? 'hidden' : ''}>Sem imagem</span></div>
-      <div class="flex">
+      ${edita ? `<div class="flex">
         <label class="btn btn-sm g-arquivo">${icone('imagem')} Trocar imagem<input type="file" accept="image/*" data-logo="${k}" class="sr"></label>
         <button type="button" class="btn btn-sm btn-fantasma" data-tirar="${k}">Tirar imagem</button>
-      </div>
+      </div>` : ''}
     </div>`;
   el.innerHTML = `
-    <form id="fe">
+    <form id="fe"><fieldset class="g-fieldset-limpo" ${edita ? '' : 'disabled'}>
       <div class="card">
         <h2>Cabeçalho da prova</h2>
         <p class="suave">É assim que o topo da prova vai sair no papel:</p>
@@ -256,9 +270,9 @@ function abaEscola(el) {
         <h2>Frase no fim da prova</h2>
         <label class="campo"><span class="sr">Frase no fim da prova</span><input type="text" name="rodape" value="${esc(e.rodape)}" placeholder="Ex.: Boa prova!"></label>
       </div>
-      <div class="barra-acao"><span class="suave">Mudou alguma coisa? Clique em Salvar.</span>
-        <div class="acoes"><button class="btn btn-caneta btn-grande" id="salvar-escola">${icone('disco')} Salvar</button></div></div>
-    </form>`;
+      ${edita ? `<div class="barra-acao"><span class="suave">Mudou alguma coisa? Clique em Salvar.</span>
+        <div class="acoes"><button class="btn btn-caneta btn-grande" id="salvar-escola">${icone('disco')} Salvar</button></div></div>` : ''}
+    </fieldset></form>`;
   const f = $('#fe', el);
 
   const previa = () => {
@@ -298,6 +312,7 @@ function abaEscola(el) {
   previa();
   f.onsubmit = async (ev) => {
     ev.preventDefault();
+    if (!edita) return;
     try {
       await api.put('/config/escola', { nome: f.nome.value, endereco: f.endereco.value, cidade: f.cidade.value, telefone: f.telefone.value, rodape: f.rodape.value, cabecalho: f.cabecalho.value, programa: f.programa.value, logoEsquerda: e.logoEsquerda, logo: e.logo, mostrarLogoPei: f.mostrarLogoPei.checked, fonteProva: f.fonteProva.value });
       await recarregarConfig();
@@ -306,30 +321,33 @@ function abaEscola(el) {
   };
 }
 
-function abaDisciplinas(el) {
+function abaDisciplinas(el, edita) {
   const discs = [...estado.disciplinas].sort((a, b) => a.nome.localeCompare(b.nome));
   el.innerHTML = `
-    <div class="flex entre g-topo-aba">
+    ${edita ? `<div class="flex entre g-topo-aba">
       <span class="suave">Clique no nome de um assunto para mudar o nome ou apagar.</span>
       <button type="button" class="btn btn-caneta btn-grande" id="nova-disc">${icone('mais')} Nova disciplina</button>
-    </div>
+    </div>` : ''}
     <ul class="g-disciplinas">${discs.map((d) => {
       const ass = estado.assuntos.filter((a) => a.disciplinaId === d.id).sort((a, b) => a.nome.localeCompare(b.nome));
       return `
       <li class="card g-disciplina ${d.ativo === false ? 'g-inativa' : ''}" data-d="${d.id}">
         <div class="flex entre">
           <h3>${esc(d.nome)} ${d.ativo === false ? '<span class="status st-rascunho">Desativada</span>' : ''}</h3>
-          <details class="menu-mais"><summary class="btn btn-sm">Mais</summary><div>
+          ${edita ? `<details class="menu-mais"><summary class="btn btn-sm">Mais</summary><div>
             <button type="button" class="btn" data-acao="renomear">Mudar o nome</button>
             <button type="button" class="btn" data-acao="ativo">${d.ativo === false ? 'Ativar de novo' : 'Desativar'}</button>
-          </div></details>
+          </div></details>` : ''}
         </div>
         <div class="g-assuntos">
-          ${ass.map((a) => `<button type="button" class="g-assunto" data-a="${a.id}" title="Mudar o nome ou apagar">${esc(a.nome)}</button>`).join('') || '<span class="suave">Nenhum assunto ainda.</span>'}
-          <button type="button" class="btn btn-sm" data-acao="novo-assunto">${icone('mais')} Novo assunto</button>
+          ${ass.map((a) => (edita
+            ? `<button type="button" class="g-assunto" data-a="${a.id}" title="Mudar o nome ou apagar">${esc(a.nome)}</button>`
+            : `<span class="g-assunto g-assunto-ver">${esc(a.nome)}</span>`)).join('') || '<span class="suave">Nenhum assunto ainda.</span>'}
+          ${edita ? `<button type="button" class="btn btn-sm" data-acao="novo-assunto">${icone('mais')} Novo assunto</button>` : ''}
         </div>
       </li>`;
-    }).join('')}</ul>`;
+    }).join('') || '<li class="vazio"><strong>Nenhuma disciplina cadastrada.</strong></li>'}</ul>`;
+  if (!edita) return;
 
   $('#nova-disc', el).onclick = async () => {
     const nome = await pedirTexto('Nova disciplina', 'Nome da disciplina', { obrigatorio: true, textoOk: 'Criar' });
@@ -369,7 +387,16 @@ function abaDisciplinas(el) {
   });
 }
 
-function abaSeries(el) {
+function abaSeries(el, edita) {
+  if (!edita) {
+    const lista = (xs) => (xs.length ? `<ul class="g-lista-ver">${xs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p class="suave">Nenhuma cadastrada.</p>');
+    el.innerHTML = `
+      <div class="g-duas">
+        <div class="card"><h3>Séries / anos</h3>${lista(estado.series)}</div>
+        <div class="card"><h3>Turmas</h3>${lista(estado.turmas)}</div>
+      </div>`;
+    return;
+  }
   el.innerHTML = `
     <div class="g-duas">
       <div class="card">
@@ -392,9 +419,9 @@ function abaSeries(el) {
   };
 }
 
-function abaPermissoes(el) {
+function abaPermissoes(el, edita) {
   const perfis = Object.keys(estado.perfis);
-  const fixas = estado.permissoesFixas.direcao || [];
+  const fixas = (estado.permissoesFixas && estado.permissoesFixas.direcao) || [];
   el.innerHTML = `
     <div class="g-perfis">${perfis.map((p) => `
       <fieldset class="card g-perfil-perm">
@@ -402,17 +429,18 @@ function abaPermissoes(el) {
         <p class="suave">${PERFIL_APOIO[p] || ''}</p>
         <div class="g-checks-col">${Object.entries(estado.catalogoPermissoes).map(([perm, desc]) => {
           const travada = p === 'direcao' && fixas.includes(perm);
-          return `<label class="check ${travada ? 'g-travada' : ''}"><input type="checkbox" data-p="${p}" data-perm="${perm}" ${(estado.permissoesPorPerfil[p] || []).includes(perm) || travada ? 'checked' : ''} ${travada ? 'disabled' : ''}> ${esc(desc)}${travada ? ' <small>(sempre)</small>' : ''}</label>`;
+          return `<label class="check ${travada ? 'g-travada' : ''}"><input type="checkbox" data-p="${p}" data-perm="${esc(perm)}" ${((estado.permissoesPorPerfil || {})[p] || []).includes(perm) || travada ? 'checked' : ''} ${travada || !edita ? 'disabled' : ''}> ${esc(desc)}${travada ? ' <small>(sempre)</small>' : ''}</label>`;
         }).join('')}</div>
       </fieldset>`).join('')}
     </div>
-    <details class="mais-opcoes mt">
+    ${edita ? `<details class="mais-opcoes mt">
       <summary>Exemplo pronto</summary>
       <p class="mt">Deixar o professor imprimir as próprias provas aprovadas:</p>
       <button type="button" class="btn btn-sm" id="padrao">Marcar "imprimir" para Professor(a)</button>
     </details>
     <div class="barra-acao"><span class="suave">Mudou alguma coisa? Clique em Salvar.</span>
-      <div class="acoes"><button type="button" class="btn btn-caneta btn-grande" id="salvar">${icone('disco')} Salvar</button></div></div>`;
+      <div class="acoes"><button type="button" class="btn btn-caneta btn-grande" id="salvar">${icone('disco')} Salvar</button></div></div>` : ''}`;
+  if (!edita) return;
   $('#padrao', el).onclick = () => {
     const c = $('input[data-p="professor"][data-perm="provas.imprimir"]', el);
     if (c) c.checked = true;
@@ -426,6 +454,87 @@ function abaPermissoes(el) {
       toast('Permissões salvas.', 'ok');
     } catch (e) { erro(e); }
   };
+}
+
+// Calendário: períodos do ano letivo com início, fim e prazo de entrega das avaliações
+const MAX_PERIODOS = 8;
+function abaCalendario(el, edita) {
+  const periodos = (estado.calendario || []).map((p) => ({ nome: p.nome || '', inicio: p.inicio || '', fim: p.fim || '', prazo: p.prazo || '' }));
+  const dataBr = (iso) => (iso ? iso.split('-').reverse().join('/') : '—');
+
+  if (!edita) {
+    el.innerHTML = periodos.length ? `
+      <ul class="g-periodos">${periodos.map((p) => `
+        <li class="card g-periodo">
+          <h3>${esc(p.nome)}</h3>
+          <dl class="g-periodo-datas">
+            <div><dt>Começa em</dt><dd>${dataBr(p.inicio)}</dd></div>
+            <div><dt>Termina em</dt><dd>${dataBr(p.fim)}</dd></div>
+            <div class="g-prazo"><dt>Prazo de entrega</dt><dd>${dataBr(p.prazo)}</dd></div>
+          </dl>
+        </li>`).join('')}</ul>`
+      : '<div class="vazio"><strong>Nenhum período cadastrado</strong>A direção ainda não montou o calendário.</div>';
+    return;
+  }
+
+  const desenhar = () => {
+    el.innerHTML = `
+      <p class="suave g-topo-aba">O <b>prazo de entrega</b> é a data em que as avaliações do período já devem estar aprovadas pela coordenação. Ele aparece no Acompanhamento.</p>
+      <ul class="g-periodos" id="lista-periodos">${periodos.map((p, i) => `
+        <li class="card g-periodo" data-i="${i}">
+          <div class="g-periodo-topo">
+            <label class="campo g-periodo-nome"><span>Nome do período</span><input type="text" data-k="nome" value="${esc(p.nome)}" maxlength="40" placeholder="Ex.: 1º bimestre" required></label>
+            <button type="button" class="btn btn-fantasma" data-tirar="${i}" aria-label="Tirar o ${esc(p.nome || 'período ' + (i + 1))}">${icone('fechar')} Tirar</button>
+          </div>
+          <div class="g-periodo-campos">
+            <label class="campo"><span>Começa em</span><input type="date" data-k="inicio" value="${esc(p.inicio)}"></label>
+            <label class="campo"><span>Termina em</span><input type="date" data-k="fim" value="${esc(p.fim)}"></label>
+            <label class="campo g-prazo"><span>Prazo de entrega</span><input type="date" data-k="prazo" value="${esc(p.prazo)}"></label>
+          </div>
+        </li>`).join('')}</ul>
+      ${periodos.length ? '' : '<div class="vazio"><strong>Nenhum período ainda</strong>Clique em "Adicionar período" para começar.</div>'}
+      ${periodos.length < MAX_PERIODOS ? `<button type="button" class="btn btn-grande mt" id="add-periodo">${icone('mais')} Adicionar período</button>` : ''}
+      <div class="barra-acao"><span class="suave">Mudou alguma coisa? Clique em Salvar.</span>
+        <div class="acoes"><button type="button" class="btn btn-caneta btn-grande" id="salvar-cal">${icone('disco')} Salvar</button></div></div>`;
+
+    $('#lista-periodos', el).addEventListener('input', (e) => {
+      const inp = e.target.closest('[data-k]');
+      if (!inp) return;
+      periodos[Number(inp.closest('[data-i]').dataset.i)][inp.dataset.k] = inp.value;
+    });
+    $$('[data-tirar]', el).forEach((b) => (b.onclick = () => { periodos.splice(Number(b.dataset.tirar), 1); desenhar(); }));
+    const add = $('#add-periodo', el);
+    if (add) {
+      add.onclick = () => {
+        const n = periodos.length + 1;
+        const ultimo = periodos[periodos.length - 1];
+        const tipo = ultimo && /trimestre/i.test(ultimo.nome) ? 'trimestre' : 'bimestre';
+        periodos.push({ nome: `${n}º ${tipo}`, inicio: '', fim: '', prazo: '' });
+        desenhar();
+        const novo = $(`[data-i="${periodos.length - 1}"] [data-k="inicio"]`, el);
+        if (novo) novo.focus();
+      };
+    }
+    $('#salvar-cal', el).onclick = async (ev) => {
+      const b = ev.currentTarget;
+      for (const [i, p] of periodos.entries()) {
+        p.nome = p.nome.trim();
+        if (!p.nome) { toast(`Dê um nome ao período ${i + 1}.`, 'erro'); $(`[data-i="${i}"] [data-k="nome"]`, el).focus(); return; }
+        if (p.inicio && p.fim && p.fim < p.inicio) { toast(`${p.nome}: a data de fim vem antes do início.`, 'erro'); $(`[data-i="${i}"] [data-k="fim"]`, el).focus(); return; }
+      }
+      b.disabled = true;
+      try {
+        estado.calendario = await api.put('/config/calendario', { periodos });
+        periodos.splice(0, periodos.length, ...estado.calendario.map((p) => ({ ...p })));
+        desenhar();
+        toast('Calendário salvo.', 'ok');
+      } catch (e) {
+        erro(e);
+        b.disabled = false;
+      }
+    };
+  };
+  desenhar();
 }
 
 function abaDados(el) {

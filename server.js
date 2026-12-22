@@ -42,7 +42,10 @@ const PERMISSOES = {
   'provas.criar': 'Montar provas e listas',
   'provas.ver_todas': 'Ver provas de todos os professores',
   'provas.revisar': 'Aprovar ou devolver provas',
-  'provas.imprimir': 'Imprimir provas aprovadas (fila de impressão)',
+  'provas.imprimir': 'Ver e baixar qualquer avaliação aprovada (pronta para aplicação)',
+  'provas.gerar': 'Gerar a versão final das próprias avaliações aprovadas (impressão/PDF, folha de respostas e gabarito)',
+  'relatorios.ver': 'Ver acompanhamento de entregas e relatórios da escola',
+  'config.ver': 'Consultar configurações, calendário e prazos',
   'usuarios.gerenciar': 'Cadastrar e editar usuários',
   'config.gerenciar': 'Configurar escola, disciplinas, séries e permissões',
   'dados.backup': 'Exportar/restaurar backup e importar questões',
@@ -54,11 +57,14 @@ const PERFIS = {
   direcao: 'Direção',
 };
 
+// Matriz da escola: Professor inclui, organiza e gera; Coordenação revisa, aprova, acompanha e cuida do banco;
+// Direção configura (cabeçalho, prazos, acessos) e consulta.
 const PERMISSOES_PADRAO = {
-  professor: ['questoes.criar', 'provas.criar'],
-  supervisao: ['questoes.criar', 'questoes.editar_todas', 'questoes.revisar', 'provas.criar', 'provas.ver_todas', 'provas.revisar'],
-  direcao: Object.keys(PERMISSOES),
+  professor: ['questoes.criar', 'provas.criar', 'provas.gerar'],
+  supervisao: ['questoes.editar_todas', 'questoes.excluir_todas', 'questoes.revisar', 'provas.ver_todas', 'provas.revisar', 'provas.imprimir', 'relatorios.ver', 'config.ver'],
+  direcao: ['provas.ver_todas', 'relatorios.ver', 'config.ver', 'usuarios.gerenciar', 'config.gerenciar', 'dados.backup'],
 };
+const VERSAO_PERMISSOES = 2; // sobe quando os padrões mudam: bancos antigos recebem os padrões novos uma vez
 
 // Fontes disponíveis para a prova impressa (Arial é o padrão das provas da escola)
 const FONTES_PROVA = ['arial', 'times', 'verdana', 'publicsans'];
@@ -113,7 +119,8 @@ async function carregarDb() {
     migrar();
   } else {
     db = require('./seed.js')({ uid, agora, hashSenha, PERMISSOES_PADRAO, CABECALHO_PADRAO });
-    console.log('  Banco novo criado com dados de exemplo.');
+    migrar(); // completa o banco novo (calendário, versão das permissões...)
+    console.log('  Banco novo criado.');
   }
   // questões antigas com imagem embutida: a imagem vai para o armazenamento à parte
   imagensPendentes.clear();
@@ -132,6 +139,13 @@ async function carregarDb() {
 function migrar() {
   db.config = db.config || {};
   db.config.permissoes = db.config.permissoes || JSON.parse(JSON.stringify(PERMISSOES_PADRAO));
+  if ((db.config.permissoesVersao || 1) < VERSAO_PERMISSOES) {
+    db.config.permissoes = JSON.parse(JSON.stringify(PERMISSOES_PADRAO));
+    db.config.permissoesVersao = VERSAO_PERMISSOES;
+  }
+  if (!Array.isArray(db.config.calendario)) {
+    db.config.calendario = ['1º bimestre', '2º bimestre', '3º bimestre', '4º bimestre'].map((nome) => ({ nome, inicio: '', fim: '', prazo: '' }));
+  }
   db.seq = db.seq || { questao: db.questoes.length, prova: db.provas.length };
   db.config.turmas = db.config.turmas || ['A', 'B', 'C', 'D', 'E', 'Única'];
   if (db.config.escola && db.config.escola.mostrarLogoPei === undefined) db.config.escola.mostrarLogoPei = true;
@@ -170,7 +184,7 @@ function pode(user, perm) {
   return permissoesDo(user).includes(perm);
 }
 function usuarioPublico(u) {
-  return { id: u.id, nome: u.nome, login: u.login, perfil: u.perfil, disciplinas: u.disciplinas || [], ativo: u.ativo !== false, assistente: !!u.assistente };
+  return { id: u.id, nome: u.nome, login: u.login, perfil: u.perfil, disciplinas: u.disciplinas || [], series: u.series || [], ativo: u.ativo !== false, assistente: !!u.assistente };
 }
 
 // ---------------------------------------------------------------------------
@@ -344,6 +358,9 @@ function acharQuestao(id) {
 // Impede incluir questões que ele não pode ver (em revisão ou rascunho de outra pessoa).
 const podeUsarNaProva = (user, q) => q.status === 'aprovada' || q.autorId === user.id;
 
+// recursos de adaptação (AEE/inclusão) que a prova pode marcar
+const RECURSOS_ADAPTACAO = ['fonte_ampliada', 'espacamento', 'menos_alternativas', 'enunciado_simplificado', 'imagens_descritas', 'ledor', 'tempo_estendido'];
+
 // Retorna { p, removidas }: removidas = questões descartadas por não poderem estar na prova
 function normalizarProva(b, user) {
   const p = {
@@ -364,6 +381,14 @@ function normalizarProva(b, user) {
       evitarRepetidas: b.auto.evitarRepetidas !== false,
     } : null,
     bimestre: txt(b.bimestre, 40),
+    // avaliação adaptada (AEE / inclusão)
+    adaptada: !!b.adaptada,
+    adaptacao: b.adaptada ? {
+      publico: txt(b.adaptacao && b.adaptacao.publico, 200),
+      recursos: (Array.isArray(b.adaptacao && b.adaptacao.recursos) ? b.adaptacao.recursos : []).filter((r) => RECURSOS_ADAPTACAO.includes(r)),
+      observacoes: txt(b.adaptacao && b.adaptacao.observacoes, 1000),
+    } : null,
+    origemId: txt(b.origemId, 60),
     data: txt(b.data, 20),
     valorTotal: txt(b.valorTotal, 10),
     conteudo: txt(b.conteudo, 500),
@@ -372,7 +397,7 @@ function normalizarProva(b, user) {
     itens: [],
     opcoes: {
       colunas: Number(b.opcoes && b.opcoes.colunas) === 2 ? 2 : 1,
-      fonte: [11, 12, 13, 14].includes(Number(b.opcoes && b.opcoes.fonte)) ? Number(b.opcoes.fonte) : 12,
+      fonte: [11, 12, 13, 14, 16, 18].includes(Number(b.opcoes && b.opcoes.fonte)) ? Number(b.opcoes.fonte) : 12,
       versoes: Math.max(1, Math.min(4, Number(b.opcoes && b.opcoes.versoes) || 1)),
       embaralharAlternativas: !!(b.opcoes && b.opcoes.embaralharAlternativas),
       cartaoResposta: !(b.opcoes && b.opcoes.cartaoResposta === false),
@@ -520,6 +545,7 @@ rota('GET', '/api/bootstrap', 'logado', (ctx) => ({
   turmas: db.config.turmas,
   disciplinas: db.config.disciplinas,
   assuntos: db.config.assuntos,
+  calendario: db.config.calendario || [],
   usuarios: db.usuarios.map((u) => ({ id: u.id, nome: u.nome, perfil: u.perfil })),
   perfis: PERFIS,
   catalogoPermissoes: PERMISSOES,
@@ -541,6 +567,8 @@ rota('GET', '/api/resumo', 'logado', (ctx) => {
     questoesEmRevisao: pode(u, 'questoes.revisar') ? qs.filter((q) => q.status === 'em_revisao').length : 0,
     provasEmRevisao: pode(u, 'provas.revisar') ? ps.filter((p) => p.status === 'em_revisao').length : 0,
     filaImpressao: pode(u, 'provas.imprimir') ? ps.filter((p) => p.status === 'aprovada').length : 0,
+    // avaliações do professor aprovadas e ainda não geradas
+    prontasParaGerar: pode(u, 'provas.gerar') ? ps.filter((p) => p.autorId === u.id && p.status === 'aprovada').length : 0,
     porDisciplina,
   };
 });
@@ -844,12 +872,16 @@ rota('POST', '/api/provas/:id/revisar', 'provas.revisar', (ctx) => {
   return p;
 });
 
-rota('POST', '/api/provas/:id/imprimir', 'provas.imprimir', (ctx) => {
+function podeGerarProva(user, p) {
+  return pode(user, 'provas.imprimir') || (p.autorId === user.id && pode(user, 'provas.gerar'));
+}
+rota('POST', '/api/provas/:id/imprimir', 'logado', (ctx) => {
   const p = acharProva(ctx.params.id);
-  if (!['aprovada', 'impressa'].includes(p.status)) falha(400, 'Só provas aprovadas podem ser impressas.');
+  if (!podeGerarProva(ctx.user, p)) falha(403, 'Seu perfil não pode gerar esta avaliação.');
+  if (!['aprovada', 'impressa'].includes(p.status)) falha(400, 'Só avaliações aprovadas pela coordenação podem ser geradas.');
   p.status = 'impressa';
   p.impressaEm = agora();
-  registrar(p, ctx.user, 'registrou impressão', ctx.body.copias ? `${Number(ctx.body.copias)} cópias` : '');
+  registrar(p, ctx.user, 'gerou a avaliação final', ctx.body.copias ? `${Number(ctx.body.copias)} cópias` : '');
   salvarDb();
   return p;
 });
@@ -872,18 +904,25 @@ rota('POST', '/api/provas/:id/duplicar', 'provas.criar', (ctx) => {
   const orig = acharProva(ctx.params.id);
   if (!podeVerProva(ctx.user, orig)) falha(403, 'Sem acesso.');
   db.seq.prova += 1;
+  const adaptar = !!ctx.body.adaptada; // "Criar versão adaptada (AEE)"
   const p = {
     ...JSON.parse(JSON.stringify(orig)),
-    id: uid('p'), numero: db.seq.prova, titulo: orig.titulo + ' (cópia)', autorId: ctx.user.id,
+    id: uid('p'), numero: db.seq.prova, titulo: orig.titulo.replace(/ — adaptada \(AEE\)$/, '') + (adaptar ? ' — adaptada (AEE)' : ' (cópia)'), autorId: ctx.user.id,
     status: 'rascunho', criadoEm: agora(), atualizadoEm: agora(), historico: [],
   };
   delete p.snapshot;
   delete p.impressaEm;
+  if (adaptar) {
+    p.adaptada = true;
+    p.adaptacao = { publico: '', recursos: ['fonte_ampliada', 'espacamento'], observacoes: '' };
+    p.origemId = orig.id;
+    p.opcoes = { ...(p.opcoes || {}), fonte: 16, colunas: 1 };
+  }
   p.itens = p.itens.filter((it) => {
     const q = db.questoes.find((x) => x.id === it.questaoId);
     return q && podeUsarNaProva(ctx.user, q);
   });
-  registrar(p, ctx.user, 'duplicou', 'a partir de ' + orig.titulo);
+  registrar(p, ctx.user, adaptar ? 'criou versão adaptada (AEE)' : 'duplicou', 'a partir de ' + orig.titulo);
   db.provas.push(p);
   salvarDb();
   return p;
@@ -907,6 +946,8 @@ function dadosUsuario(b, existente) {
     login: txt(b.login, 60).toLowerCase(),
     perfil: Object.prototype.hasOwnProperty.call(PERFIS, b.perfil) ? b.perfil : 'professor',
     disciplinas: (Array.isArray(b.disciplinas) ? b.disciplinas : []).filter((id) => db.config.disciplinas.some((d) => d.id === id)),
+    // séries/turmas em que dá aula (ex.: "7º ano EF")
+    series: [...new Set((Array.isArray(b.series) ? b.series : []).filter((x) => db.config.series.includes(x)))],
     ativo: b.ativo !== false,
     // assistente aberto em todas as telas (para quem precisa de mais apoio)
     assistente: !!b.assistente,
@@ -1004,6 +1045,74 @@ rota('DELETE', '/api/config/assuntos/:id', 'config.gerenciar', (ctx) => {
   db.config.assuntos = db.config.assuntos.filter((a) => a.id !== ctx.params.id);
   salvarDb();
   return { ok: true };
+});
+
+// calendário de avaliações: períodos (bimestres/trimestres) com prazo de entrega das avaliações
+rota('PUT', '/api/config/calendario', 'config.gerenciar', (ctx) => {
+  const data = (v, nome) => {
+    const t = txt(v, 10);
+    if (t && !/^\d{4}-\d{2}-\d{2}$/.test(t)) falha(400, `${nome}: data inválida.`);
+    return t;
+  };
+  const lista = (Array.isArray(ctx.body.periodos) ? ctx.body.periodos : []).slice(0, 8).map((x, i) => {
+    const nome = txt(x && x.nome, 40) || falha(400, `Período ${i + 1}: dê um nome (ex.: 1º bimestre).`);
+    const p = { nome, inicio: data(x.inicio, nome + ' (início)'), fim: data(x.fim, nome + ' (fim)'), prazo: data(x.prazo, nome + ' (prazo)') };
+    if (p.inicio && p.fim && p.fim < p.inicio) falha(400, `${nome}: o fim vem antes do início.`);
+    return p;
+  });
+  if (new Set(lista.map((p) => p.nome.toLowerCase())).size !== lista.length) falha(400, 'Há dois períodos com o mesmo nome.');
+  db.config.calendario = lista;
+  salvarDb();
+  return lista;
+});
+
+// Acompanhamento de entregas por período: por professor e por turma/componente (inclui rascunhos, só contagens)
+rota('GET', '/api/relatorios', 'relatorios.ver', (ctx) => {
+  const periodo = txt(ctx.query.periodo, 40);
+  const cal = (db.config.calendario || []).find((x) => x.nome === periodo) || null;
+  const hoje = agora().slice(0, 10);
+  const aprovadaEm = (p) => ((p.historico || []).filter((h) => h.acao === 'aprovou').pop() || {}).data || '';
+  const doPeriodo = db.provas.filter((p) => !periodo || p.bimestre === periodo);
+  const situacao = (p) => {
+    const entregue = ['aprovada', 'impressa'].includes(p.status);
+    const atrasada = cal && cal.prazo && (entregue ? aprovadaEm(p).slice(0, 10) > cal.prazo : hoje > cal.prazo);
+    return { entregue, atrasada: !!atrasada };
+  };
+  const vazio = () => ({ total: 0, rascunho: 0, em_revisao: 0, devolvida: 0, aprovada: 0, impressa: 0, adaptadas: 0, atrasadas: 0, noPrazo: 0 });
+  const somar = (alvo, p) => {
+    const s = situacao(p);
+    alvo.total++;
+    alvo[p.status] = (alvo[p.status] || 0) + 1;
+    if (p.adaptada) alvo.adaptadas++;
+    if (s.atrasada) alvo.atrasadas++;
+    else if (s.entregue) alvo.noPrazo++;
+  };
+  const totais = vazio();
+  const porProfessor = {};
+  const porTurma = {};
+  for (const p of doPeriodo) {
+    somar(totais, p);
+    const autor = db.usuarios.find((u) => u.id === p.autorId);
+    const kp = p.autorId;
+    porProfessor[kp] = porProfessor[kp] || { id: kp, nome: autor ? autor.nome : '—', ...vazio() };
+    somar(porProfessor[kp], p);
+    const kt = [p.disciplinaId, p.serie, p.turma].join('|');
+    porTurma[kt] = porTurma[kt] || { disciplinaId: p.disciplinaId, serie: p.serie, turma: p.turma, ...vazio() };
+    somar(porTurma[kt], p);
+  }
+  // professores que ainda não criaram nenhuma avaliação no período
+  const semAvaliacao = db.usuarios.filter((u) => u.ativo !== false && u.perfil === 'professor' && !porProfessor[u.id]).map((u) => ({ id: u.id, nome: u.nome }));
+  const adaptadas = doPeriodo.filter((p) => p.adaptada && podeVerProva(ctx.user, p)).map((p) => ({
+    id: p.id, titulo: p.titulo, status: p.status, serie: p.serie, turma: p.turma, disciplinaId: p.disciplinaId,
+    autor: (db.usuarios.find((u) => u.id === p.autorId) || {}).nome || '—', publico: (p.adaptacao && p.adaptacao.publico) || '', recursos: (p.adaptacao && p.adaptacao.recursos) || [],
+  }));
+  return {
+    periodo, calendario: db.config.calendario || [], prazo: cal ? cal.prazo : '', hoje, totais,
+    porProfessor: Object.values(porProfessor).sort((a, b) => a.nome.localeCompare(b.nome)),
+    porTurma: Object.values(porTurma).sort((a, b) => (a.serie + a.turma).localeCompare(b.serie + b.turma)),
+    semAvaliacao, adaptadas,
+    questoes: { aprovadas: db.questoes.filter((q) => q.status === 'aprovada').length, emRevisao: db.questoes.filter((q) => q.status === 'em_revisao').length },
+  };
 });
 
 rota('PUT', '/api/config/permissoes', 'config.gerenciar', (ctx) => {

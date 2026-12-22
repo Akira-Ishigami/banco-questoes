@@ -2,8 +2,8 @@
 import { api } from '../api.js';
 import { esc, $, $$, toast, erro, confirmar, pedirTexto, dataBR } from '../ui.js';
 import {
-  estado, pode, nomeDisciplina, nomeUsuario, montagem, cartaoQuestao, DIFICULDADE_PROVA,
-  fmtValor, rotuloPontos, somaValores,
+  estado, pode, podeGerarProva, nomeDisciplina, nomeUsuario, montagem, cartaoQuestao, DIFICULDADE_PROVA,
+  fmtValor, rotuloPontos, somaValores, RECURSOS_ADAPTACAO,
 } from '../estado.js';
 import { ir } from '../nav.js';
 import { icone } from '../icones.js';
@@ -43,12 +43,16 @@ export function situacao(p) {
     rascunho: autor ? 'Rascunho — só você vê' : 'Rascunho do professor',
     em_revisao: revisor ? 'Esperando revisão' : 'Com a coordenação',
     devolvida: autor ? 'Precisa de ajuste' : 'Devolvida ao professor',
-    aprovada: 'Pronta para imprimir',
-    impressa: 'Impressa',
+    aprovada: autor && pode('provas.gerar') ? 'Aprovada — pronta para gerar' : 'Aprovada',
+    impressa: 'Gerada',
   };
   return frases[p.status] || p.status;
 }
 export const pilulaSituacao = (p) => `<span class="acp-sit sit-${p.status}">${esc(situacao(p))}</span>`;
+// etiqueta das avaliações adaptadas (AEE / inclusão) — não repete quando o nome já diz "adaptada (AEE)"
+export const etiquetaAdaptada = (p) => (p && p.adaptada && !/adaptada \(AEE\)/i.test(p.titulo || '') ? '<span class="etiqueta etiqueta-aee">Adaptada (AEE)</span>' : '');
+// recursos marcados, em rótulos: "Letra ampliada, Com ledor"
+export const recursosDa = (p) => ((p.adaptacao && p.adaptacao.recursos) || []).map((r) => RECURSOS_ADAPTACAO[r]).filter(Boolean);
 
 // último comentário de quem devolveu/reabriu
 function comentarioDevolucao(p) {
@@ -99,7 +103,7 @@ function prioridade(p) {
   const autor = p.autorId === estado.eu.id;
   if (autor && p.status === 'devolvida') return 0;
   if (pode('provas.revisar') && p.status === 'em_revisao') return 0;
-  if (pode('provas.imprimir') && p.status === 'aprovada') return 0;
+  if (autor && pode('provas.gerar') && p.status === 'aprovada') return 0;
   if (autor && p.status === 'rascunho') return 1;
   return 2;
 }
@@ -108,9 +112,12 @@ export async function telaProvas(el) {
   ligarMenusMais();
   const provas = (await api.get('/provas'))
     .sort((a, b) => prioridade(a) - prioridade(b) || b.atualizadoEm.localeCompare(a.atualizadoEm));
-  if (filtroStatus && !provas.some((p) => p.status === filtroStatus)) filtroStatus = '';
-  const contar = (s) => provas.filter((p) => !s || p.status === s).length;
+  // filtro: uma situação ou 'adaptada' (avaliações AEE)
+  const passa = (p, s) => !s || (s === 'adaptada' ? !!p.adaptada : p.status === s);
+  if (filtroStatus && !provas.some((p) => passa(p, filtroStatus))) filtroStatus = '';
+  const contar = (s) => provas.filter((p) => passa(p, s)).length;
   const existentes = ORDEM_FILTROS.filter((s) => contar(s));
+  const nAdaptadas = contar('adaptada');
   const escola = pode('provas.ver_todas');
   const podeCriar = pode('provas.criar') && estado.eu.perfil !== 'direcao';
   // rótulo do filtro = a mesma frase que aparece na prova
@@ -118,13 +125,13 @@ export async function telaProvas(el) {
 
   const item = (p) => {
     const outro = p.autorId !== estado.eu.id;
-    const quando = p.status === 'impressa' && p.impressaEm ? 'Impressa em ' + dataBR(p.impressaEm)
+    const quando = p.status === 'impressa' && p.impressaEm ? 'Gerada em ' + dataBR(p.impressaEm)
       : p.data ? `Aplicação ${dataBR(p.data + 'T12:00')} (${quandoAplica(p.data)})` : '';
     return `
       <li class="acp-item sit-borda-${p.status}">
         <a href="#/provas/${p.id}">
           <span class="acp-item-texto">
-            <strong class="acp-item-titulo">${esc(p.titulo)}</strong>
+            <strong class="acp-item-titulo">${esc(p.titulo)}${p.adaptada ? ' ' + etiquetaAdaptada(p) : ''}</strong>
             <span class="acp-item-quem">${esc(paraQuem(p))}${outro ? ' · ' + esc(nomeUsuario(p.autorId)) : ''}</span>
             ${quando ? `<span class="acp-item-quando">${esc(quando)}</span>` : ''}
           </span>
@@ -135,7 +142,7 @@ export async function telaProvas(el) {
   };
 
   const desenhar = () => {
-    const lista = provas.filter((p) => !filtroStatus || p.status === filtroStatus);
+    const lista = provas.filter((p) => passa(p, filtroStatus));
     $('#lista', el).innerHTML = lista.length
       ? `<ul class="acp-lista lista-provas">${lista.map(item).join('')}</ul>`
       : `<div class="vazio"><strong>${escola ? 'Nenhuma prova ainda.' : 'Você ainda não fez nenhuma prova.'}</strong>
@@ -149,10 +156,11 @@ export async function telaProvas(el) {
         ${provas.length ? `<p>Clique numa prova para ver o que fazer com ela.</p>` : ''}</div>
       <div class="acoes">${podeCriar && provas.length ? '<a class="btn btn-caneta btn-grande" href="#/provas/nova">' + icone('mais') + ' Gerar prova</a>' : ''}</div>
     </div>
-    ${existentes.length > 1 ? `
+    ${existentes.length > 1 || nAdaptadas ? `
       <div class="acp-filtros" role="group" aria-label="Mostrar provas por situação">
         <button type="button" data-s="">Todas (${contar('')})</button>
-        ${existentes.map((s) => `<button type="button" data-s="${s}">${esc(rotuloFiltro(s))} (${contar(s)})</button>`).join('')}
+        ${existentes.length > 1 ? existentes.map((s) => `<button type="button" data-s="${s}">${esc(rotuloFiltro(s))} (${contar(s)})</button>`).join('') : ''}
+        ${nAdaptadas ? `<button type="button" data-s="adaptada">Adaptadas (AEE) (${nAdaptadas})</button>` : ''}
       </div>` : ''}
     <div id="lista"></div>`;
   $$('.acp-filtros button', el).forEach((b) => (b.onclick = () => { filtroStatus = b.dataset.s; desenhar(); }));
@@ -170,7 +178,8 @@ export async function telaProvaDetalhe(el, { params }) {
   const editavel = autor && ['rascunho', 'devolvida'].includes(p.status);
   const revisor = pode('provas.revisar');
   const aprovada = ['aprovada', 'impressa'].includes(p.status);
-  const podeImprimir = pode('provas.imprimir') && aprovada;
+  // gerar a versão final: o professor (as próprias) ou a coordenação (qualquer uma), só depois de aprovada
+  const podeGerar = podeGerarProva(p);
   const revisando = revisor && p.status === 'em_revisao';
   // questões ainda não aprovadas (a prova só pode ser aprovada depois delas)
   const pendentes = p.snapshot ? [] : p.questoes.filter((q) => q.status !== 'aprovada');
@@ -181,7 +190,9 @@ export async function telaProvaDetalhe(el, { params }) {
     editar: editavel && `<button class="btn" data-a="editar">${icone('lapis')} ${p.status === 'devolvida' ? 'Corrigir a prova' : 'Mudar a prova'}</button>`,
     retirar: autor && p.status === 'em_revisao' && `<button class="btn" data-a="retirar">${icone('voltar')} Pegar de volta para mudar</button>`,
     reabrir: revisor && aprovada && `<button class="btn" data-a="reabrir">${icone('cadeadoAberto')} Reabrir para o professor ajustar</button>`,
-    imprimir: `<a class="btn" href="#/imprimir/${p.id}">${icone('impressora')} ${podeImprimir ? (p.status === 'impressa' ? 'Imprimir de novo' : 'Imprimir') : 'Ver como fica impressa'}</a>`,
+    imprimir: `<a class="btn" href="#/imprimir/${p.id}">${icone('impressora')} ${!podeGerar ? 'Ver como fica no papel'
+      : autor ? (p.status === 'impressa' ? 'Gerar de novo' : 'Gerar avaliação') : 'Ver e baixar a avaliação'}</a>`,
+    adaptar: pode('provas.criar') && !p.adaptada && `<button class="btn" data-a="adaptar">${icone('documento')} Criar versão adaptada (AEE)</button>`,
     duplicar: pode('provas.criar') && `<button class="btn" data-a="duplicar">${icone('camadas')} Fazer uma cópia</button>`,
     historico: `<button class="btn" data-a="historico">${icone('lista')} Ver histórico</button>`,
     excluir: ((autor && editavel) || pode('config.gerenciar')) && `<button class="btn btn-perigo" data-a="excluir">${icone('fechar')} Excluir prova</button>`,
@@ -212,12 +223,18 @@ export async function telaProvaDetalhe(el, { params }) {
     texto = 'A coordenação pediu um ajuste. Corrija a prova e depois mande de novo para a coordenação.';
     usada = 'editar';
   } else if (p.status === 'em_revisao') {
-    texto = 'A coordenação vai ler a prova. Se estiver tudo certo, ela aprova e a prova vai para a impressão. Se precisar mudar algo, a prova volta para você com um recado.';
+    texto = autor
+      ? 'A coordenação vai ler a prova. Se estiver tudo certo, ela aprova e você gera a avaliação final. Se precisar mudar algo, a prova volta para você com um recado.'
+      : 'A coordenação vai ler a prova. Depois de aprovada, o professor gera a avaliação final.';
   } else if (p.status === 'aprovada') {
-    texto = podeImprimir ? 'A coordenação aprovou. Clique em Imprimir para imprimir as folhas.' : 'A coordenação aprovou. A prova está na fila de impressão da direção.';
-    if (podeImprimir) usada = 'imprimir';
+    texto = podeGerar && autor ? 'A coordenação aprovou. Agora gere a avaliação: sai a prova dos alunos, o cartão-resposta e o gabarito, prontos para imprimir ou salvar em PDF.'
+      : podeGerar ? 'A coordenação aprovou. O professor gera a versão final. Você também pode ver e baixar a avaliação.'
+        : 'A coordenação aprovou. O professor gera a versão final para aplicar.';
+    if (podeGerar) usada = 'imprimir';
   } else if (p.status === 'impressa') {
-    texto = p.impressaEm ? `Impressa em ${dataBR(p.impressaEm)}.` : 'A prova já foi impressa.';
+    texto = (p.impressaEm ? `Avaliação gerada em ${dataBR(p.impressaEm)}.` : 'A avaliação já foi gerada.')
+      + (podeGerar ? (autor ? ' Se precisar de mais folhas, gere de novo.' : ' Você pode ver e baixar de novo.') : '');
+    if (podeGerar) usada = 'imprimir';
   } else if (p.status === 'rascunho') {
     texto = 'O professor ainda não mandou esta prova para a coordenação.';
   } else if (p.status === 'devolvida') {
@@ -250,13 +267,24 @@ export async function telaProvaDetalhe(el, { params }) {
     ['Cópias', p.copias || ''], ['Versões', p.opcoes.versoes > 1 ? `${p.opcoes.versoes} (${'ABCD'.slice(0, p.opcoes.versoes).split('').join(', ')})` : 'Uma só'],
     ['Número', `${p.tipo} nº ${p.numero}`],
   ].filter(([, v]) => v);
+  const recursos = recursosDa(p);
+  const caixaAdaptada = p.adaptada ? `
+    <section class="card acp-adaptada" aria-labelledby="titulo-aee">
+      <h2 id="titulo-aee">${icone('usuarios')} Avaliação adaptada (AEE / inclusão)</h2>
+      <dl class="acp-dados">
+        ${p.adaptacao && p.adaptacao.publico ? `<div><dt>Para quem</dt><dd>${esc(p.adaptacao.publico)}</dd></div>` : ''}
+        <div><dt>Recursos</dt><dd>${recursos.length ? esc(recursos.join(', ')) : 'Nenhum recurso marcado'}</dd></div>
+      </dl>
+      ${p.adaptacao && p.adaptacao.observacoes ? `<p class="acp-instrucoes"><strong>Observações:</strong> ${esc(p.adaptacao.observacoes)}</p>` : ''}
+      ${p.origemId ? `<p class="suave"><a href="#/provas/${esc(p.origemId)}">${icone('voltar')} Ver a prova original</a></p>` : ''}
+    </section>` : '';
   const sub = [paraQuem(p), p.data ? `aplicação ${dataBR(p.data + 'T12:00')} (${quandoAplica(p.data)})` : ''].filter(Boolean).join(' · ');
 
   el.innerHTML = `
     <div class="acp-detalhe">
       <a class="acp-voltar" href="#/provas">${icone('voltar')} ${pode('provas.ver_todas') ? 'Provas da escola' : 'Minhas provas'}</a>
       <div class="cabecalho-pagina acp-topo">
-        <div><h1>${esc(p.titulo)}</h1><p>${esc(sub)}${autor ? '' : ' · ' + esc(nomeUsuario(p.autorId))}</p></div>
+        <div><h1>${esc(p.titulo)}</h1>${etiquetaAdaptada(p) ? `<p class="acp-topo-aee">${etiquetaAdaptada(p)}</p>` : ''}<p>${esc(sub)}${autor ? '' : ' · ' + esc(nomeUsuario(p.autorId))}</p></div>
       </div>
 
       <section class="acp-situacao sit-caixa-${p.status}" aria-labelledby="sit-titulo">
@@ -269,6 +297,7 @@ export async function telaProvaDetalhe(el, { params }) {
           ${mais.length ? `<details class="menu-mais" id="mais-prova"><summary class="btn btn-grande">Mais ${icone('baixo')}</summary><div>${mais.join('')}</div></details>` : ''}
         </div>
       </section>
+      ${caixaAdaptada}
 
       <details class="mais-opcoes card acp-detalhes" id="detalhes-prova">
         <summary>Detalhes da prova <small>data, valor, cópias, instruções</small></summary>
@@ -314,8 +343,8 @@ export async function telaProvaDetalhe(el, { params }) {
           if (atual.itens.length && atual.alterada && atual.provaId !== p.id) {
             if (!(await confirmar('Prova em montagem', `Você tem outra prova em montagem com ${atual.itens.length} questão(ões) não salva(s). Substituir pela edição desta prova?`, 'Substituir', 'btn-caneta'))) return;
           }
-          const { titulo: t, tipo, disciplinaId, serie, turma, dificuldade, modo, auto, bimestre, data, valorTotal, valorTotalAuto, conteudo, instrucoes, copias, opcoes } = p;
-          montagem.salvar({ provaId: p.id, dados: { titulo: t, tipo, disciplinaId, serie, turma, dificuldade, modo, auto, bimestre, data, valorTotal, valorTotalAuto, conteudo, instrucoes, copias, opcoes }, itens: p.itens.map((x) => ({ ...x, valor: fmtValor(x.valor) })), alterada: false });
+          const { titulo: t, tipo, disciplinaId, serie, turma, dificuldade, modo, auto, bimestre, data, valorTotal, valorTotalAuto, conteudo, instrucoes, copias, opcoes, adaptada, adaptacao, origemId } = p;
+          montagem.salvar({ provaId: p.id, dados: { titulo: t, tipo, disciplinaId, serie, turma, dificuldade, modo, auto, bimestre, data, valorTotal, valorTotalAuto, conteudo, instrucoes, copias, opcoes, adaptada: !!adaptada, adaptacao: adaptacao || null, origemId: origemId || '' }, itens: p.itens.map((x) => ({ ...x, valor: fmtValor(x.valor) })), alterada: false });
           return ir('/provas/montar');
         }
         case 'enviar': {
@@ -323,7 +352,7 @@ export async function telaProvaDetalhe(el, { params }) {
           if (comentario === null) return;
           await api.post(`/provas/${p.id}/enviar`, { comentario });
           return telaSucesso(el, 'Prova enviada para a coordenação',
-            'A coordenação vai ler a prova. Se estiver tudo certo, ela vai para a impressão. Se precisar de ajuste, volta para você com um recado.',
+            'A coordenação vai ler a prova. Quando ela aprovar, você gera a avaliação final. Se precisar de ajuste, volta para você com um recado.',
             `<a class="btn btn-caneta btn-grande" href="#/provas">Ver minhas provas</a><button type="button" class="btn btn-grande" data-ver-prova>Ver esta prova</button>`, () => telaProvaDetalhe(el, { params }));
         }
         case 'retirar':
@@ -332,9 +361,9 @@ export async function telaProvaDetalhe(el, { params }) {
           toast('A prova voltou para você como rascunho.');
           break;
         case 'aprovar':
-          if (!(await confirmar('Aprovar prova', 'Aprovar esta prova? Ela vai para a fila de impressão da direção.', 'Aprovar', 'btn-caneta'))) return;
+          if (!(await confirmar('Aprovar prova', 'Aprovar esta prova? Depois disso o professor pode gerar a avaliação final.', 'Aprovar', 'btn-caneta'))) return;
           await api.post(`/provas/${p.id}/revisar`, { decisao: 'aprovar' });
-          return telaSucesso(el, 'Prova aprovada', 'Ela foi para a fila de impressão da direção.',
+          return telaSucesso(el, 'Prova aprovada', 'O professor já pode gerar a avaliação final: a prova, o cartão-resposta e o gabarito.',
             `<a class="btn btn-caneta btn-grande" href="#/revisao">Revisar a próxima</a><button type="button" class="btn btn-grande" data-ver-prova>Ver esta prova</button>`, () => telaProvaDetalhe(el, { params }));
         case 'devolver': {
           const c = await pedirTexto('Devolver para ajuste', 'O que o professor precisa ajustar?', { obrigatorio: true, textoOk: 'Devolver', classe: 'btn-caneta' });
@@ -349,6 +378,11 @@ export async function telaProvaDetalhe(el, { params }) {
           await api.post(`/provas/${p.id}/reabrir`, { comentario: c });
           toast('Prova reaberta e devolvida ao professor.');
           break;
+        }
+        case 'adaptar': {
+          const nova = await api.post(`/provas/${p.id}/duplicar`, { adaptada: true });
+          toast('Versão adaptada criada. Ela já vem com letra maior e mais espaço. Se quiser, troque questões por outras mais simples.', 'ok');
+          return ir('/provas/' + nova.id);
         }
         case 'duplicar': {
           const nova = await api.post(`/provas/${p.id}/duplicar`);
