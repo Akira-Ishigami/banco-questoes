@@ -47,6 +47,7 @@ const GUIAS = [
     if (!tem('.imp-q')) return { titulo: 'Enviar questões', passos: [
       { texto: 'Clique em "Escolher arquivo" e escolha o arquivo do Word com as questões. Também pode arrastar o arquivo para a caixa.', alvo: '#soltar' },
       { texto: 'Pode ser a prova inteira, com as respostas certas no fim. O sistema separa as questões sozinho.' },
+      ...(tem('#drive:not(.oculto)') ? [{ texto: 'Os arquivos colocados na pasta da escola no Google Drive aparecem aqui. Clique em "Puxar" (ou "Puxar todos os novos") para trazer as questões.', alvo: '#drive' }] : []),
       { texto: 'Não tem o arquivo? Clique em "Cole o texto".', alvo: '.imp-colar' },
     ] };
     const passos = [{ texto: 'Leia o resumo. Se alguma questão precisa de você, clique em "Ver a próxima que precisa de você".', alvo: '#imp-resumo' }];

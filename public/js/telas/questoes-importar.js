@@ -2,7 +2,7 @@
 // o sistema separa questões, alternativas e respostas, e o professor só confere e salva.
 // Fluxo em passos: 1. envie o arquivo  2. para quem são  3. confira  -> tela de sucesso.
 import { api } from '../api.js';
-import { esc, $, $$, toast, erro, confirmar, lerImagem, editorHtml, ativarEditores, valorEditor, textoPuro, sanitizar, LETRAS } from '../ui.js';
+import { esc, $, $$, toast, erro, confirmar, lerImagem, editorHtml, ativarEditores, valorEditor, textoPuro, sanitizar, LETRAS, dataBR } from '../ui.js';
 import { estado, disciplinasAtivas, assuntosDa, nomeDisciplina, DIFICULDADE, ORIGENS } from '../estado.js';
 import { icone } from '../icones.js';
 import { guarda, transferencia } from '../nav.js';
@@ -79,6 +79,7 @@ export async function telaImportarQuestoes(el) {
         <span class="btn btn-caneta btn-grande">Escolher arquivo</span>
         <small class="cad-lendo" aria-live="polite"></small>
       </label>
+      <section class="card imp-drive oculto" id="drive" aria-labelledby="drive-titulo"></section>
       <div class="cad-links">
         <details class="imp-colar"><summary>Não tem o arquivo? Cole o texto</summary>
           <label class="campo mt"><span>Cole aqui o texto das questões</span>
@@ -110,10 +111,113 @@ export async function telaImportarQuestoes(el) {
     window.scrollTo({ top: 0 });
   }
 
+  // ---------- pasta da escola no Google Drive
+  // arquivos puxados do Drive nesta leitura: nome do arquivo -> { id, nome, modificado }
+  const doDrive = new Map();
+  let acessoDrive = null; // { token, expira }
+  const TIPO_DRIVE = { docx: 'Word', gdoc: 'Google Docs', txt: 'Texto', pdf: 'PDF', doc: 'Word antigo (.doc)', outro: 'Outro tipo' };
+
+  async function carregarDrive() {
+    const box = $('#drive', el);
+    if (!box) return;
+    let r;
+    try {
+      r = await api.get('/drive/arquivos');
+    } catch (e) {
+      box.classList.remove('oculto');
+      box.innerHTML = `<h2 id="drive-titulo" class="imp-drive-titulo">${icone('documento')} Pasta da escola no Google Drive</h2>
+        <p class="aviso cad-aviso">${icone('aviso')} <span>Não foi possível abrir a pasta: ${esc(e.message)}</span></p>
+        <button type="button" class="btn" id="drive-atualizar">Tentar de novo</button>`;
+      $('#drive-atualizar', box).onclick = carregarDrive;
+      return;
+    }
+    if (!r.configurado) {
+      box.classList.toggle('oculto', !r.problema);
+      if (r.problema) box.innerHTML = `<h2 id="drive-titulo" class="imp-drive-titulo">${icone('documento')} Pasta da escola no Google Drive</h2><p class="aviso cad-aviso">${icone('aviso')} <span>Configuração incompleta: ${esc(r.problema)}</span></p>`;
+      return;
+    }
+    const legivel = (a) => !!a.baixar;
+    const novos = r.arquivos.filter((a) => a.situacao !== 'puxado');
+    const puxados = r.arquivos.filter((a) => a.situacao === 'puxado');
+    const prontos = novos.filter(legivel);
+    const linha = (a) => `
+      <li class="imp-drive-item">
+        <span class="imp-drive-nome">${esc(a.nome)}</span>
+        <small class="suave">${TIPO_DRIVE[a.tipo] || a.tipo} · alterado em ${esc(dataBR(a.modificado))}</small>
+        <span class="imp-drive-situacao">${a.situacao === 'novo' ? '<span class="etiqueta etiqueta-novo">Novo</span>'
+    : a.situacao === 'alterado' ? '<span class="etiqueta etiqueta-novo">Alterado depois de puxado</span>'
+      : `<small class="suave">Já puxado em ${esc(dataBR(a.puxado.em))} por ${esc(a.puxado.por)} (${a.puxado.questoes} ${a.puxado.questoes === 1 ? 'questão' : 'questões'})</small>`}</span>
+        ${legivel(a) ? `<button type="button" class="btn btn-sm" data-puxar="${esc(a.id)}">${a.situacao === 'puxado' ? 'Puxar de novo' : 'Puxar'}</button>`
+    : `<small class="suave">${a.tipo === 'pdf' ? 'PDF ainda não é lido: abra, copie o texto e use "Cole o texto".' : a.tipo === 'doc' ? 'Abra no Word e salve como .docx.' : 'Tipo de arquivo não lido.'}</small>`}
+      </li>`;
+    box.classList.remove('oculto');
+    box.innerHTML = `
+      <h2 id="drive-titulo" class="imp-drive-titulo">${icone('documento')} Pasta da escola no Google Drive</h2>
+      <p class="suave">${prontos.length ? `${prontos.length === 1 ? '1 arquivo novo' : `${prontos.length} arquivos novos`} para puxar.` : 'Nenhum arquivo novo para puxar.'}
+        ${novos.length > prontos.length ? `${novos.length - prontos.length === 1 ? '1 arquivo não pode ser lido' : `${novos.length - prontos.length} arquivos não podem ser lidos`} (PDF ou outro tipo).` : ''}
+        Coloque na pasta os arquivos com as questões (Word ou Google Docs).</p>
+      ${novos.length ? `<ul class="imp-drive-lista">${novos.map(linha).join('')}</ul>` : ''}
+      <div class="flex imp-drive-acoes">
+        ${prontos.length > 1 ? `<button type="button" class="btn btn-caneta" id="drive-todos">${icone('baixar')} Puxar todos os novos (${prontos.length})</button>` : ''}
+        <button type="button" class="btn" id="drive-atualizar">${icone('trocar')} Buscar novas</button>
+        <a class="btn btn-fantasma" href="${esc(r.pastaUrl)}" target="_blank" rel="noopener">Abrir a pasta no Drive</a>
+      </div>
+      ${puxados.length ? `<details class="mais-opcoes mt"><summary>Já puxados <small class="suave">${puxados.length}</small></summary><ul class="imp-drive-lista">${puxados.map(linha).join('')}</ul></details>` : ''}`;
+    const porId = new Map(r.arquivos.map((a) => [a.id, a]));
+    $$('[data-puxar]', box).forEach((b) => (b.onclick = () => puxarDoDrive([porId.get(b.dataset.puxar)], b)));
+    const todos = $('#drive-todos', box);
+    if (todos) todos.onclick = () => puxarDoDrive(prontos, todos);
+    $('#drive-atualizar', box).onclick = carregarDrive;
+  }
+
+  async function puxarDoDrive(lista, botao) {
+    const textoAntes = botao.innerHTML;
+    botao.disabled = true;
+    botao.textContent = 'Puxando…';
+    try {
+      if (!acessoDrive || acessoDrive.expira - 60e3 < Date.now()) acessoDrive = await api.get('/drive/acesso');
+      const files = [];
+      doDrive.clear();
+      for (const a of lista) {
+        let res;
+        try {
+          res = await fetch(a.baixar, { headers: { Authorization: 'Bearer ' + acessoDrive.token } });
+        } catch {
+          throw new Error(`${a.nome}: não foi possível baixar do Google Drive (sem internet?).`);
+        }
+        if (!res.ok) {
+          const msg = res.status === 403 ? 'o Google não deixou baixar (arquivo grande demais para converter? Baixe como .docx e envie pelo botão acima).' : `erro ${res.status} do Google Drive.`;
+          throw new Error(`${a.nome}: ${msg}`);
+        }
+        const f = new File([await res.blob()], a.nomeArquivo, { type: res.headers.get('content-type') || '' });
+        doDrive.set(f.name, { id: a.id, nome: a.nome, modificado: a.modificado });
+        files.push(f);
+      }
+      await lerArquivos(files, { doDrive: true });
+    } catch (e) {
+      erro(e);
+    } finally {
+      botao.disabled = false;
+      botao.innerHTML = textoAntes;
+    }
+  }
+
+  // depois de salvar: marca os arquivos do Drive como puxados (com quantas questões entraram)
+  async function marcarPuxados(contagem) {
+    const arquivosDrive = [];
+    arquivos.forEach((nome, a) => { const d = doDrive.get(nome); if (d) arquivosDrive.push({ ...d, questoes: contagem[a] || 0 }); });
+    if (!arquivosDrive.length) return;
+    for (let tentativa = 0; tentativa < 2; tentativa++) {
+      try { await api.post('/drive/puxados', { arquivos: arquivosDrive }); break; } catch { await new Promise((ok) => setTimeout(ok, 800)); }
+    }
+    doDrive.clear();
+  }
+
   // ---------- passo 1: leitura
-  async function lerArquivos(lista) {
+  async function lerArquivos(lista, { doDrive: vemDoDrive = false } = {}) {
     const files = [...(lista || [])];
     if (!files.length) return;
+    if (!vemDoDrive) doDrive.clear();
     const zona = $('#soltar', el);
     zona.classList.add('lendo');
     $('.cad-lendo', zona).textContent = 'Lendo o arquivo…';
@@ -173,6 +277,7 @@ export async function telaImportarQuestoes(el) {
     if (!t.trim()) return toast('Cole o texto das questões.', 'erro');
     const r = separarQuestoes(linhasDeTexto(t));
     if (!r.questoes.length) return toast('Não encontrei questões numeradas (1. 2. 3.) no texto.', 'erro');
+    doDrive.clear();
     carregar([{ nome: 'texto colado', r }]);
   };
 
@@ -184,6 +289,7 @@ export async function telaImportarQuestoes(el) {
     $('#passo-2', el).innerHTML = '';
     $('#conferencia', el).innerHTML = '';
     mostrarPasso(1);
+    carregarDrive();
   }
 
   // dificuldade: o arquivo pode trazer "(Fácil)", "Nível: médio" ou blocos "QUESTÕES DIFÍCEIS"
@@ -582,6 +688,9 @@ export async function telaImportarQuestoes(el) {
         partes[i].forEach((k) => { sel[k].it.salva = true; });
       }
       salvo = true;
+      const contagem = {};
+      sel.forEach(({ it }) => { contagem[it.arquivo] = (contagem[it.arquivo] || 0) + 1; });
+      marcarPuxados(contagem);
       itens = [];
       $('#conferencia', el).innerHTML = `
         <div class="card tela-sucesso imp-sucesso" role="status">
@@ -611,6 +720,7 @@ export async function telaImportarQuestoes(el) {
   }
 
   mostrarPasso(1);
+  carregarDrive();
   // arquivo solto no Início: já chega lido
   if (transferencia.arquivos) {
     const files = transferencia.arquivos;

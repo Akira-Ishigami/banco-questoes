@@ -10,6 +10,13 @@ const os = require('os');
 // configurações locais em .env (porta, Supabase); na Vercel elas vêm do painel do projeto
 try { process.loadEnvFile(path.join(__dirname, '.env')); } catch { /* sem .env: usa o arquivo data/db.json */ }
 const { criarArmazenamento } = require('./armazenamento.js');
+const { criarDrive } = require('./drive.js');
+const drive = criarDrive({
+  credenciais: process.env.GOOGLE_CREDENCIAIS,
+  pasta: process.env.GOOGLE_DRIVE_PASTA,
+  base: process.env.GOOGLE_API_BASE || undefined, // só para testes
+  tokenUrl: process.env.GOOGLE_TOKEN_URL || undefined, // só para testes
+});
 let ultimaAtividade = Date.now(); // último contato com o banco (para o "manter ativo" do servidor local)
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -698,6 +705,48 @@ rota('GET', '/api/imagens/:arquivo', 'logado', async (ctx) => {
   return { binario: dados, tipo: MIME_IMAGEM[nome.split('.').pop()] };
 }, { livre: true });
 
+// --- pasta da escola no Google Drive
+// lista os arquivos da pasta, com a situação de cada um (novo / já puxado / alterado depois de puxado)
+rota('GET', '/api/drive/arquivos', 'questoes.criar', async (ctx) => {
+  if (!drive.configurado) {
+    return { configurado: false, problema: pode(ctx.user, 'config.gerenciar') ? drive.problema || '' : '' };
+  }
+  const registro = (db.drive && db.drive.arquivos) || {};
+  let doDrive;
+  try { doDrive = await drive.listar(); } catch (e) { falha(502, e.message); }
+  const arquivos = doDrive.map((a) => {
+    const r = registro[a.id];
+    const situacao = !r ? 'novo' : r.modificado !== a.modificado ? 'alterado' : 'puxado';
+    return { ...a, situacao, puxado: r ? { em: r.em, por: r.por, questoes: r.questoes } : null };
+  });
+  return { configurado: true, pastaUrl: 'https://drive.google.com/drive/folders/' + encodeURIComponent(drive.pasta), email: drive.email, arquivos };
+}, { livre: true });
+
+// chave de acesso de curta duração (1 hora, só leitura da pasta) para o navegador baixar os arquivos
+rota('GET', '/api/drive/acesso', 'questoes.criar', async () => {
+  if (!drive.configurado) falha(400, 'A pasta do Google Drive não está configurada.');
+  let t;
+  try { t = await drive.token(); } catch (e) { falha(502, e.message); }
+  return { token: t.token, expira: t.expira };
+}, { livre: true });
+
+// marca os arquivos como puxados (para aparecerem como "já puxado" e não como novos)
+rota('POST', '/api/drive/puxados', 'questoes.criar', (ctx) => {
+  const lista = Array.isArray(ctx.body.arquivos) ? ctx.body.arquivos.slice(0, 200) : [];
+  db.drive = db.drive || { arquivos: {} };
+  db.drive.arquivos = db.drive.arquivos || {};
+  for (const a of lista) {
+    const id = txt(a && a.id, 200);
+    if (!id) continue;
+    db.drive.arquivos[id] = {
+      nome: txt(a.nome, 300), modificado: txt(a.modificado, 40), em: agora(), por: ctx.user.nome, porId: ctx.user.id,
+      questoes: Math.max(0, Math.floor(Number(a.questoes) || 0)),
+    };
+  }
+  salvarDb();
+  return { ok: true };
+});
+
 // --- assuntos (professores podem criar ao cadastrar questão)
 rota('POST', '/api/assuntos', 'questoes.criar', (ctx) => {
   const nome = txt(ctx.body.nome, 120);
@@ -1067,7 +1116,7 @@ const SEGURANCA = {
   'Referrer-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   // tudo vem do próprio servidor; imagens podem ser base64 (data:) ou links https nas questões
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'",
+  'Content-Security-Policy': `default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self' https://www.googleapis.com${process.env.GOOGLE_API_BASE ? ' ' + new URL(process.env.GOOGLE_API_BASE).origin : ''}; frame-ancestors 'self'; base-uri 'self'; form-action 'self'`,
 };
 
 function enviarJson(res, status, dados, headers = {}) {
@@ -1124,9 +1173,13 @@ async function tratarApi(req, res, url) {
     if (r.acesso !== 'publico' && !usuarioDaRequisicao(req)) falha(401, 'Sessão expirada. Entre novamente.');
     if (r.livre) {
       ctx.user = usuarioDaRequisicao(req);
+      if (r.acesso !== 'publico' && r.acesso !== 'logado' && !pode(ctx.user, r.acesso)) falha(403, 'Seu perfil não tem permissão para esta ação.');
       const saida = await r.fn(ctx);
-      res.writeHead(200, { ...SEGURANCA, 'Content-Type': saida.tipo, 'Cache-Control': 'private, max-age=31536000, immutable' });
-      return res.end(saida.binario);
+      if (saida && saida.binario) {
+        res.writeHead(200, { ...SEGURANCA, 'Content-Type': saida.tipo, 'Cache-Control': 'private, max-age=31536000, immutable' });
+        return res.end(saida.binario);
+      }
+      return enviarJson(res, 200, saida, headers);
     }
     ctx.body = ['POST', 'PUT'].includes(req.method) ? await lerCorpo(req) : {};
     // ler o banco → executar → gravar acontece um pedido de cada vez neste servidor;

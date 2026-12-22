@@ -181,6 +181,19 @@ Sem configuração, os dados ficam em `data/db.json`. Para guardar no Supabase:
 
 **Manter o banco ativo:** o plano grátis do Supabase pausa projetos parados. Na Vercel, um agendamento diário (`crons` no `vercel.json`) chama `/api/manter-ativo`; defina `CRON_SECRET` nas variáveis da Vercel para que só ela possa chamar. No servidor local, se passar 24 horas sem uso, o próprio servidor envia o sinal.
 
+## Pasta da escola no Google Drive
+
+Os arquivos colocados numa pasta do Google Drive aparecem em **Enviar questões → Pasta da escola no Google Drive**, com os botões *Puxar* e *Puxar todos os novos*. Aceita Word (.docx), Google Docs (convertido para .docx) e .txt; as questões passam pela conferência normal. O sistema marca cada arquivo como *Novo*, *Já puxado (quando e por quem)* ou *Alterado depois de puxado*.
+
+Configuração (uma vez):
+
+1. Em [console.cloud.google.com](https://console.cloud.google.com), crie um projeto (grátis) e ative a **Google Drive API**.
+2. Em *IAM e administrador → Contas de serviço*, crie uma conta de serviço e, em *Chaves*, adicione uma chave do tipo **JSON** (baixa um arquivo).
+3. No Google Drive, crie a pasta da escola e **compartilhe com o e-mail da conta de serviço** (termina em `iam.gserviceaccount.com`) como **Leitor**.
+4. No `.env` (e na Vercel): `GOOGLE_CREDENCIAIS` = conteúdo do arquivo JSON numa linha só (ou em base64) e `GOOGLE_DRIVE_PASTA` = o endereço ou o ID da pasta.
+
+A conta de serviço só enxerga essa pasta e só tem leitura. O navegador baixa os arquivos direto do Google com uma chave de acesso que vale 1 hora.
+
 ## Backup
 
 Todo o conteúdo do sistema (usuários, questões, provas e configurações) está em `data/db.json`.

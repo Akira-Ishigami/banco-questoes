@@ -167,3 +167,19 @@
   .cad-tela .imp-pe .btn-grande { min-height: 48px; padding: 10px 16px; }
 }
 .cad-barra .menu-mais { order: -1; }
+
+/* ===== Pasta da escola no Google Drive (Enviar questões) ===== */
+.imp-drive { margin-top: 18px; }
+.imp-drive-titulo { display: flex; align-items: center; gap: 10px; font-size: 1.12rem; margin: 0 0 4px; }
+.imp-drive-titulo .ico { color: var(--verde); }
+.imp-drive-lista { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.imp-drive-item { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; padding: 12px 14px; border: 1px solid var(--linha); border-radius: 12px; background: var(--papel); }
+.imp-drive-nome { font-weight: 700; color: var(--tinta); overflow-wrap: anywhere; }
+.imp-drive-item > small, .imp-drive-situacao { grid-column: 1; }
+.imp-drive-item > .btn, .imp-drive-item > small:last-child:not(:first-of-type) { grid-column: 2; grid-row: 1 / span 3; align-self: center; }
+.etiqueta-novo { background: var(--amarelo-suave); color: var(--alerta); font-weight: 700; }
+.imp-drive-acoes { flex-wrap: wrap; gap: 8px; }
+@media (max-width: 600px) {
+  .imp-drive-item { grid-template-columns: 1fr; }
+  .imp-drive-item > .btn, .imp-drive-item > small:last-child:not(:first-of-type) { grid-column: 1; grid-row: auto; justify-self: start; }
+}
